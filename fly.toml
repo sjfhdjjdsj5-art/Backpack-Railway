@@ -19,13 +19,13 @@
 #     traffic and would stop its machine after a few minutes. auto_stop_machines = "off"
 #     (with auto_start_machines = false) turns that off.
 #   * A first deploy creates two machines by default. Two machines with the same TUNNEL_LINK
-#     take the tunnel away from each other, and each has its own empty panel database.
+#     take the tunnel away from each other, and each has its own empty 3x-ui database.
 #     --ha=false, plus the volume below, keeps it to one machine.
-#   * 512 MB + 512 MB swap: the panel, Xray and BackPack are tight in the 256 MB default.
+#   * 512 MB + 512 MB swap: x-ui, xray and BackPack are tight in the 256 MB default.
 
 app = "CHANGE-ME-unique-app-name"
 primary_region = "fra"            # any Fly region code; keep the volume in the same one
-kill_signal = "SIGTERM"           # supervisord stops the panel and the tunnel cleanly on SIGTERM
+kill_signal = "SIGTERM"           # supervisord stops x-ui and the tunnel cleanly on SIGTERM
 kill_timeout = 15
 swap_size_mb = 512
 
@@ -37,8 +37,8 @@ swap_size_mb = 512
   policy = "always"
 
 # The public address shows the BackPack web panel, which answers only under /<PANEL_PATH>/.
-# The Xray panel (3x-ui or Rebecca, port 2053) is deliberately not public; reach it with:
-# fly proxy 2053:2053   (to publish it instead, change internal_port to 2053).
+# 3x-ui (port 2053) is deliberately not public; reach it with:  fly proxy 2053:2053
+# (to publish it instead, change internal_port to 2053).
 [http_service]
   internal_port = 7777
   force_https = true
