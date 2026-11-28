@@ -18,6 +18,11 @@
 #   TUNNEL_NAME       optional: name for the tunnel
 #   TUNNEL_HOST       optional: Iran server address, if the link does not carry it
 #   BACKPACK_VERSION  optional: BackPack version to build in, e.g. v1.8.5 (default: latest)
+#   XRAY_PANEL        optional: which panel runs, sanaei (3x-ui, the default) or rebecca. The app
+#                     keeps the value; to switch back, deploy with XRAY_PANEL=sanaei.
+#   REBECCA_ADMIN_USERNAME  optional, Rebecca only: admin name (default: admin)
+#   REBECCA_ADMIN_PASSWORD  Rebecca only: admin password, 8-72 characters (recommended; if not
+#                           set, one is generated at the first start and printed in fly logs)
 #   FLY_APP_NAME      app name: lowercase letters, digits and dashes, unique on all of Fly.io
 #                     (in GitHub Actions the default is backpack-<repository owner>)
 #   FLY_REGION        Fly region code (default: fra; an app that already has machines keeps their region)
@@ -36,6 +41,14 @@ FLY=$(command -v flyctl || command -v fly || true)
 if [ -z "${TUNNEL_LINK:-}" ] && [ -z "${TEST_LINK:-}" ]; then
     die "TUNNEL_LINK is empty. Put your BackPack Setup Link (backpack://...) in it (or a Connection Test link in TEST_LINK to only test)."
 fi
+# A wrong value would keep the container from starting, so stop here instead.
+panel=$(printf '%s' "${XRAY_PANEL:-}" | tr -d "[:space:]\"'" | tr '[:upper:]' '[:lower:]')
+case "$panel" in
+    '') ;;
+    sanaei|3x-ui|3xui|x-ui|xui) panel=sanaei ;;
+    rebecca) ;;
+    *) die "XRAY_PANEL is '$XRAY_PANEL'. Use sanaei or rebecca." ;;
+esac
 
 # --- settings --------------------------------------------------------------------------------
 APP=${FLY_APP_NAME:-}
@@ -88,7 +101,7 @@ if command -v python3 >/dev/null 2>&1; then
     fi
 fi
 
-# --- 2. the volume that keeps the 3x-ui database --------------------------------------------------
+# --- 2. the volume that keeps the panel's database ------------------------------------------------
 volumes=$("$FLY" volumes list --app "$APP" 2>/dev/null || true)
 if grep -qw xui_data <<<"$volumes"; then
     say "Volume xui_data already exists."
@@ -99,7 +112,8 @@ fi
 
 # --- 3. secrets (staged: they are applied by the deploy below) -----------------------------------
 secrets=()
-for name in TUNNEL_LINK TEST_LINK TUNNEL_NAME TUNNEL_HOST PANEL_PATH PANEL_PASSWORD; do
+for name in TUNNEL_LINK TEST_LINK TUNNEL_NAME TUNNEL_HOST PANEL_PATH PANEL_PASSWORD \
+            XRAY_PANEL REBECCA_ADMIN_USERNAME REBECCA_ADMIN_PASSWORD; do
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); fi
 done
 say "Setting secrets: $(printf '%s\n' "${secrets[@]}" | cut -d= -f1 | paste -sd, -)"
@@ -125,7 +139,7 @@ say "Deploying ..."
 
 # --- 5. exactly one machine ---------------------------------------------------------------------------------
 # Two machines with one TUNNEL_LINK take the tunnel away from each other, and each would have
-# its own 3x-ui database (so you would be logged out of the panel all the time).
+# its own panel database (so you would be logged out of the panel all the time).
 count_machines() {
     "$FLY" machines list --app "$APP" --json | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
 }
@@ -143,14 +157,29 @@ fi
 
 # Which panel the public address shows depends on internal_port in fly.toml (7777 or 2053).
 PORT=$(sed -n 's/^[[:space:]]*internal_port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' fly.toml | head -n 1)
+# XRAY_PANEL not given: a value set by an earlier deploy is still on the app. Only the names of
+# secrets can be read back, not their values.
+if [ -z "$panel" ]; then
+    names=$("$FLY" secrets list --app "$APP" 2>/dev/null || true)
+    if grep -qw XRAY_PANEL <<<"$names"; then panel=earlier; else panel=sanaei; fi
+fi
+case "$panel" in
+    rebecca) XNAME="Rebecca panel"; XPATH="/dashboard/"
+             XLOGIN="(login: REBECCA_ADMIN_USERNAME / REBECCA_ADMIN_PASSWORD; a generated password is in the logs of the first start)" ;;
+    sanaei)  XNAME="3x-ui panel  "; XPATH="/"
+             XLOGIN="(first login: admin / admin - change it at once)" ;;
+    *)       XNAME="Xray panel   "; XPATH="/"
+             XLOGIN="(the panel chosen earlier with XRAY_PANEL; Rebecca is under /dashboard/)" ;;
+esac
 say ""
 say "Done."
 if [ "$PORT" = 2053 ]; then
-    say "  3x-ui panel    : https://$APP.fly.dev/   (first login: admin / admin - change it at once)"
+    say "  $XNAME  : https://$APP.fly.dev$XPATH"
+    say "                   $XLOGIN"
     say "  BackPack panel : not public. Run  fly proxy 7777:7777 -a $APP  and open http://localhost:7777/<PANEL_PATH>/"
 else
     say "  BackPack panel : https://$APP.fly.dev/<PANEL_PATH>/"
-    say "  3x-ui panel    : not public. Run  fly proxy 2053:2053 -a $APP  and open http://localhost:2053/"
-    say "                   (first login: admin / admin - change it at once)"
+    say "  $XNAME  : not public. Run  fly proxy 2053:2053 -a $APP  and open http://localhost:2053$XPATH"
+    say "                   $XLOGIN"
 fi
 say "  Logs           : fly logs -a $APP"
