@@ -2,17 +2,19 @@
 """Runs rebecca-node in this container (XRAY_PANEL=rebecca, supervisord program "rebecca-node").
 
 No panel runs here. The Rebecca panel is on another server (usually the Iran one) and connects
-to this node on port 62050, through the BackPack tunnel. The node runs Xray with the inbounds
-and users that the panel sends.
+to this node on port 62050, through the BackPack tunnel or directly. The node runs Xray with the
+inbounds and users that the panel sends.
 
-Variable:
+Variables:
     REBECCA_NODE_BUNDLE  the "Node install bundle" the panel shows for this node, whole: its
                          CERTIFICATE and its PRIVATE KEY. It is saved in the volume, so removing
                          the variable later changes nothing; set it again when the panel gives a
                          new one.
+    REBECCA_NODE_PUBLIC  true: no tunnel. Port 62050 accepts connections from outside (on Railway
+                         through a TCP Proxy). The node only lets in a client holding the key of its
+                         bundle (mutual TLS). Default: false, local connections only.
 
-The node listens on 127.0.0.1 only. Everything it keeps is under /var/lib/rebecca-node, a link
-to /etc/x-ui/rebecca-node.
+Everything the node keeps is under /var/lib/rebecca-node, a link to /etc/x-ui/rebecca-node.
 """
 import os
 import re
@@ -114,7 +116,39 @@ def prepare():
                 "node, put its 'Node install bundle' in this variable and redeploy.")
 
 
+def wants_public():
+    value = os.environ.get("REBECCA_NODE_PUBLIC", "").strip().strip("\"'").strip().lower()
+    if value in ("", "0", "false", "no", "off"):
+        return False
+    if value in ("1", "true", "yes", "on"):
+        return True
+    give_up("NOT STARTED: REBECCA_NODE_PUBLIC must be true or false.")
+
+
+def how_to_connect(public):
+    # Railway sets these three when the service has a TCP Proxy.
+    proxied, domain, port = (os.environ.get("RAILWAY_TCP_" + name, "")
+                             for name in ("APPLICATION_PORT", "PROXY_DOMAIN", "PROXY_PORT"))
+    if not public:
+        say("Forward port %d in the tunnel on the Iran server, and point the node in the panel "
+            "at it." % PORT)
+        if proxied == str(PORT):
+            say("NOTE: a Railway TCP Proxy points at port %d, but the node accepts local "
+                "connections only. To use the proxy, set REBECCA_NODE_PUBLIC=true." % PORT)
+    elif proxied == str(PORT) and domain and port:
+        say("In your Rebecca panel give this node the address %s and the control port %s."
+            % (domain, port))
+    else:
+        if proxied and proxied != str(PORT):
+            say("NOTE: the Railway TCP Proxy points at port %s, not %d." % (proxied, PORT))
+        say("Make port %d reachable from the panel (Railway: Settings > Networking > TCP Proxy, "
+            "port %d, then redeploy) and give the panel the address and port you get."
+            % (PORT, PORT))
+
+
 def run():
+    public = wants_public()
+    host = "0.0.0.0" if public else "127.0.0.1"
     prepare()
     with open(NODE_VERSION_FILE) as f:
         version = f.read().strip()
@@ -124,7 +158,7 @@ def run():
     env = {name: os.environ[name] for name in ("PATH", "HOME", "TZ") if name in os.environ}
     env.update(
         REBECCA_DATA_DIR=DATA,
-        SERVICE_HOST="127.0.0.1",
+        SERVICE_HOST=host,
         SERVICE_PORT=str(PORT),
         XRAY_API_HOST="127.0.0.1",
         XRAY_API_PORT=str(API_PORT),
@@ -133,8 +167,8 @@ def run():
         XRAY_ASSETS_PATH=XRAY_DIR,
         NODE_VERSION=version,
     )
-    say("starting rebecca-node %s on 127.0.0.1:%d. Forward port %d in the tunnel on the Iran "
-        "server, and point the node in the panel at it." % (version, PORT, PORT))
+    say("starting rebecca-node %s on %s:%d" % (version, host, PORT))
+    how_to_connect(public)
     os.execve(NODE_BIN, [NODE_BIN], env)
 
 

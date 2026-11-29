@@ -183,6 +183,7 @@ Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANE
 | `BACKPACK_VERSION` | No | `latest` | BackPack version used at build time, e.g. `v1.8.5` |
 | `XRAY_PANEL` | No | `sanaei` | What runs next to the tunnel: `sanaei` (the 3x-ui panel; `3x-ui` works too) or `rebecca` (only the Rebecca node; `rebecca-node` works too). Any other value stops the container with an error in the log |
 | `REBECCA_NODE_BUNDLE` | In node mode | empty | The **Node install bundle** your Rebecca panel gives for this node, whole: certificate and private key. See [Setting up the Rebecca node](#setting-up-the-rebecca-node). **Keep it secret.** |
+| `REBECCA_NODE_PUBLIC` | No | `false` | Node mode only. `true`: the panel connects to port `62050` directly, without the tunnel. See [Connecting directly](#connecting-directly-without-the-tunnel-railway) |
 
 - An invalid `PANEL_*` value is ignored and the reason is printed in the log.
 - If you leave `PANEL_PATH` or `PANEL_PASSWORD` unset, a **new value is generated on every deploy or restart** and printed once in the log (on Fly.io: `fly logs`), between two `=====` lines.
@@ -262,17 +263,47 @@ bash fly-deploy.sh        # together with TUNNEL_LINK and PANEL_*, as in the Fly
 
 ```text
 [rebecca-node] install bundle taken from REBECCA_NODE_BUNDLE
-[rebecca-node] starting rebecca-node 1.8.0 on 127.0.0.1:62050. ...
+[rebecca-node] starting rebecca-node 1.8.0 on 127.0.0.1:62050
 ```
 
 and the node in your panel should turn **Connected** (if it does not after a minute or two, press "Reconnect" and see [Troubleshooting](#troubleshooting)).
 
 **5. Inbounds and users** are made in your panel as usual. Two things must match the tunnel: the **inbound's port** is the container-side port in Forwarded Ports (`2002` in the example), and in the **host** of that inbound **Address** = the Iran server's IP and **Port** = the public port (`443`). Note that inbounds belong to the panel's core config, so every node that uses that config runs them.
 
+### Connecting directly, without the tunnel (Railway)
+
+If you do not want the tunnel for now, the panel can connect straight to the node. The panel's server must be able to reach Railway's TCP Proxy address.
+
+1. In **Variables**, next to `XRAY_PANEL=rebecca` and `REBECCA_NODE_BUNDLE`, add this (`TUNNEL_LINK` is not needed):
+
+```env
+REBECCA_NODE_PUBLIC=true
+```
+
+2. In Railway: **Settings → Networking → TCP Proxy**, enter port `62050` and redeploy. Railway gives you an address and a port, such as `xxxx.proxy.rlwy.net:11105`.
+3. The log repeats them:
+
+```text
+[rebecca-node] starting rebecca-node 1.8.0 on 0.0.0.0:62050
+[rebecca-node] In your Rebecca panel give this node the address xxxx.proxy.rlwy.net and the control port 11105.
+```
+
+4. In your Rebecca panel set the node's **address** and **control port** to these, then press reconnect.
+
+If it does not connect, check from the panel's server that the address is open:
+
+```bash
+timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo closed
+```
+
+- The node's port is then visible on the internet, but the node only lets in a client holding this node's certificate and key (mutual TLS).
+- **This only connects the panel to the node.** Your users must reach the inbound from outside too. On Railway that means an HTTP domain whose target port is the inbound's port, a WebSocket inbound listening on `0.0.0.0`, and port `443` with TLS in the host. This path has not been tested yet.
+- These steps are for Railway. On Fly.io a separate TCP service in `fly.toml` is needed, which this repository does not set up.
+
 ### Notes on the node
 
 - **Do not turn on `Real client IP` (PROXY protocol) on the tunnel that carries the node's port.** The panel can no longer connect to the node. So with this tunnel Xray does not see users' real IP addresses.
-- The node listens only on the container's `127.0.0.1` and is reachable only through the tunnel.
+- By default the node listens only on the container's `127.0.0.1` and is reachable only through the tunnel. Without a tunnel, see [Connecting directly](#connecting-directly-without-the-tunnel-railway).
 - The bundle is saved in the volume. While the variable is set, its value is what is used. If you generate a new certificate for the node in the panel, update the variable and deploy again.
 - **The bundle contains a private key**; treat it like a password.
 - If the panel is unreachable, the node keeps working with its last configuration (after a restart too, given the volume).
