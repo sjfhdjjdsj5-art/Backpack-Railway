@@ -1,5 +1,6 @@
-# Temporary: builds the image on the real 3x-ui base and smoke-tests both panels.
-# Uses no secrets and deploys nothing. This branch is deleted after the run.
+# Temporary: builds the image on the real 3x-ui base and tests both modes end to end, with a
+# throwaway Rebecca panel and BackPack tunnel on the runner. Uses no secrets and deploys nothing.
+# This branch is to be deleted after the run.
 name: Temporary image check
 
 on:
@@ -10,21 +11,24 @@ permissions:
   contents: read
 
 jobs:
-  smoke:
+  e2e:
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Build the image
-        run: docker build -t bprw:ci .
-      - name: Build the image of the main branch (for the upgrade check)
+        run: docker build -t bprw:test .
+      - name: Build the images of the Rebecca panel (Iran side) and of the main branch
         run: |
-          git fetch --depth=1 origin main
-          git worktree add /tmp/mainwt FETCH_HEAD
+          git worktree add /tmp/panelwt a225731c0be47a6229af2c3a9e97cc516477b340
+          docker build -t bprw:iran-panel /tmp/panelwt
+          git worktree add /tmp/mainwt origin/main
           docker build -t bprw:main /tmp/mainwt
-      - name: Smoke test
-        run: OLD_IMG=bprw:main bash .ci/smoke.sh bprw:ci
+      - name: End-to-end test
+        run: OLD_IMG=bprw:main bash .ci/run.sh bprw:test bprw:iran-panel
