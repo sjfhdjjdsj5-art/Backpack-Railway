@@ -64,6 +64,7 @@ Variables of the BackPack project (`TUNNEL_LINK`, `XRAY_PANEL`, `PANEL_PATH`, `P
 
 - Port `62050` is visible on the internet, but the node only lets in a client that holds this node's certificate and key (mutual TLS). Xray's API stays on `127.0.0.1`.
 - The panel reads the users' traffic from the node every few seconds. **Traffic the panel has not read yet is lost when the node restarts or is redeployed** (rebecca-node does not save it when it stops). If only the panel is away, it is counted later.
+- The node numbers its usage reports, and the panel ignores a number it has already seen. When there is no saved data (a redeploy without a volume, or a new volume) the numbering starts from the current time, so the new traffic is still counted. Attaching a volume is therefore not needed for usage counting.
 - Do not use the node's **reboot, restart service and update service** buttons in the panel; they are meant for ordinary servers. To update, change the versions in `Dockerfile` and the checksums in `rebecca.sha256`.
 - Per-user speed and IP limits and non-Xray protocols (OpenVPN, WireGuard, …) are **not expected** to work in this container.
 - Pinned versions: rebecca-node `v1.8.0`, Xray `v26.5.9` (tested with panel `v1.9.5`).

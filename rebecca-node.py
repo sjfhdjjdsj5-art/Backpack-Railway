@@ -23,6 +23,7 @@ import time
 DATA = "/var/lib/rebecca-node"
 CERT = DATA + "/ssl_cert.pem"   # these two are also the node's default paths
 KEY = DATA + "/ssl_key.pem"
+SPOOL = DATA + "/usage-spool.json"   # usage not yet taken by the panel, and its numbering
 NODE_BIN = "/opt/rebecca/node/rebecca-node"
 NODE_VERSION_FILE = "/opt/rebecca/node/VERSION"
 XRAY_DIR = "/opt/rebecca/xray"
@@ -93,6 +94,19 @@ def save_bundle(text):
     os.replace(KEY + ".new", KEY)
 
 
+def seed_usage_numbers():
+    """Makes a node that has no saved data number its usage reports from a value never used before.
+
+    The node numbers them 1, 2, 3... and keeps the count in SPOOL. The panel remembers the numbers
+    it has seen from this node and does not add the traffic of a repeated one, so a node that lost
+    its data and began at 1 again would go uncounted. The time in milliseconds is above every
+    earlier number. The node reads this JSON form of the file and then rewrites it in its own."""
+    if os.path.isfile(SPOOL) and os.path.getsize(SPOOL) > 0:
+        return
+    write_private(SPOOL + ".new", '{"next_batch": %d}\n' % int(time.time() * 1000))
+    os.replace(SPOOL + ".new", SPOOL)
+
+
 def has_volume():
     with open("/proc/mounts") as f:
         return any(line.split()[1] == DATA for line in f)
@@ -118,6 +132,7 @@ def prepare():
     else:
         give_up("NOT STARTED: REBECCA_NODE_BUNDLE is not set. In your Rebecca panel add a "
                 "node, put its 'Node install bundle' in this variable and redeploy.")
+    seed_usage_numbers()
 
 
 def how_to_connect():
