@@ -1,5 +1,5 @@
-# Temporary: builds the image on the real 3x-ui base and tests both modes end to end, with a
-# throwaway Rebecca panel and BackPack tunnel on the runner. Uses no secrets and deploys nothing.
+# Temporary: builds the node-only image (branch claude/rebecca-node) on real Alpine and tests it end
+# to end with a throwaway Rebecca panel on the runner. Uses no secrets and deploys nothing.
 # This branch is to be deleted after the run.
 name: Temporary image check
 
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  e2e:
+  node-only:
     strategy:
       fail-fast: false
       matrix:
@@ -22,13 +22,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Build the image
-        run: docker build -t bprw:test .
-      - name: Build the images of the Rebecca panel (Iran side) and of the main branch
+      - name: Build the node-only image
+        run: |
+          git worktree add /tmp/nodewt 8a1172851760db07d9bc1fba820b4b87d97a9a94
+          docker build -t bprw:node /tmp/nodewt
+      - name: Build the image of the Rebecca panel (the other side)
         run: |
           git worktree add /tmp/panelwt a225731c0be47a6229af2c3a9e97cc516477b340
           docker build -t bprw:iran-panel /tmp/panelwt
-          git worktree add /tmp/mainwt origin/main
-          docker build -t bprw:main /tmp/mainwt
       - name: End-to-end test
-        run: OLD_IMG=bprw:main bash .ci/run.sh bprw:test bprw:iran-panel
+        run: bash .ci/node_only.sh bprw:node bprw:iran-panel
