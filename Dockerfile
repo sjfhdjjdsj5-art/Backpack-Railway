@@ -1,6 +1,6 @@
 FROM ghcr.io/mhsanaei/3x-ui:latest
 
-# The base image brings the Sanaei panel (3x-ui). The Rebecca panel is added below, and the
+# The base image brings the Sanaei panel (3x-ui). The Rebecca node is added below, and the
 # variable XRAY_PANEL picks at start which of the two runs.
 
 # Only what runs here: supervisor runs every process, gawk is what the log colouring in
@@ -43,10 +43,10 @@ RUN set -eux; \
     install -m 0755 backpack /usr/local/bin/backpack; \
     rm -f "$ASSET" SHA256SUMS backpack
 
-# Rebecca panel (XRAY_PANEL=rebecca): the panel, the node that runs Xray for it, and Xray.
-# All three are pinned, and rebecca.sha256 holds the checksum of every file downloaded here:
-# to move to another version, change it here and put the new checksums in that file.
-ARG REBECCA_VERSION=v1.9.5
+# Rebecca node (XRAY_PANEL=rebecca): rebecca-node, which a Rebecca panel on another server
+# manages, and the Xray it runs. Both are pinned, and rebecca.sha256 holds the checksum of every
+# file downloaded here: to move to another version, change it here and put the new checksums in
+# that file.
 ARG REBECCA_NODE_VERSION=v1.8.0
 ARG REBECCA_XRAY_VERSION=v26.5.9
 COPY rebecca.sha256 /tmp/rebecca/rebecca.sha256
@@ -56,29 +56,24 @@ RUN set -eux; \
       aarch64|arm64) ARCH=arm64; XRAY_ASSET=Xray-linux-arm64-v8a.zip ;; \
       *) echo "unsupported architecture: $(uname -m)"; exit 1 ;; \
     esac; \
-    PANEL_ASSET="rebecca-linux-${ARCH}.tar.gz"; \
     NODE_ASSET="rebecca-node-${REBECCA_NODE_VERSION}-linux-${ARCH}"; \
     cd /tmp/rebecca; \
-    curl -fsSL -o "$PANEL_ASSET" "https://github.com/rebeccapanel/Rebecca/releases/download/${REBECCA_VERSION}/${PANEL_ASSET}"; \
     curl -fsSL -o "$NODE_ASSET" "https://github.com/rebeccapanel/rebecca-node/releases/download/${REBECCA_NODE_VERSION}/${NODE_ASSET}"; \
     curl -fsSL -o "$XRAY_ASSET" "https://github.com/XTLS/Xray-core/releases/download/${REBECCA_XRAY_VERSION}/${XRAY_ASSET}"; \
-    for asset in "$PANEL_ASSET" "$NODE_ASSET" "$XRAY_ASSET"; do \
+    for asset in "$NODE_ASSET" "$XRAY_ASSET"; do \
       line=$(grep -E "[[:space:]]${asset}\$" rebecca.sha256) || { echo "rebecca.sha256 has no checksum for ${asset}"; exit 1; }; \
       echo "$line" | sha256sum -c -; \
     done; \
-    mkdir -p /opt/rebecca/panel /opt/rebecca/agent /opt/rebecca/xray; \
-    tar -xzf "$PANEL_ASSET" -C /opt/rebecca/panel; \
-    install -m 0755 "$NODE_ASSET" /opt/rebecca/agent/rebecca-node; \
-    echo "${REBECCA_NODE_VERSION#v}" > /opt/rebecca/agent/VERSION; \
+    mkdir -p /opt/rebecca/node /opt/rebecca/xray; \
+    install -m 0755 "$NODE_ASSET" /opt/rebecca/node/rebecca-node; \
+    echo "${REBECCA_NODE_VERSION#v}" > /opt/rebecca/node/VERSION; \
     unzip -q "$XRAY_ASSET" xray geoip.dat geosite.dat -d /opt/rebecca/xray; \
-    chmod 0755 /opt/rebecca/panel/rebecca-server /opt/rebecca/panel/rebecca-cli /opt/rebecca/xray/xray; \
-    # Rebecca's data goes into the volume that already keeps 3x-ui's database
-    ln -s /etc/x-ui/rebecca /var/lib/rebecca; \
-    ln -s /etc/x-ui/rebecca/node /var/lib/rebecca-node; \
+    chmod 0755 /opt/rebecca/xray/xray; \
+    # The node's data goes into the volume that already keeps 3x-ui's database
+    ln -s /etc/x-ui/rebecca-node /var/lib/rebecca-node; \
     # Fail the build, not the deploy, if something here cannot run on this image
     /opt/rebecca/xray/xray version; \
-    /opt/rebecca/panel/rebecca-cli --help; \
-    python3 -c 'import hashlib, json, sqlite3, urllib.request'; \
+    python3 -c 'import re, ssl'; \
     cd /; rm -rf /tmp/rebecca
 
 COPY fake_systemctl.sh /usr/bin/systemctl
@@ -86,7 +81,7 @@ COPY fake_journalctl.sh /usr/bin/journalctl
 COPY apply-link.sh /usr/local/bin/apply-link.sh
 COPY conn-test.sh /usr/local/bin/conn-test.sh
 COPY panel-config.sh /usr/local/bin/panel-config.sh
-COPY rebecca-run.py /usr/local/bin/rebecca-run.py
+COPY rebecca-node.py /usr/local/bin/rebecca-node.py
 COPY panel-sanaei.conf panel-rebecca.conf /usr/local/share/backpack-railway/
 COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 COPY entrypoint.sh /entrypoint.sh
@@ -94,10 +89,10 @@ COPY entrypoint.sh /entrypoint.sh
 # fake_systemctl.sh calls a bare `supervisorctl`, which only finds its socket through a
 # config in one of its default locations - point /etc/supervisord.conf at ours.
 RUN chmod +x /usr/bin/systemctl /usr/bin/journalctl /usr/local/bin/apply-link.sh /usr/local/bin/conn-test.sh \
-             /usr/local/bin/panel-config.sh /usr/local/bin/rebecca-run.py /entrypoint.sh \
+             /usr/local/bin/panel-config.sh /usr/local/bin/rebecca-node.py /entrypoint.sh \
     && ln -sf /etc/supervisor/conf.d/supervisord.conf /etc/supervisord.conf
 
-# Ports for the platform: 2053 = Xray panel (3x-ui or Rebecca), 7777 = BackPack web panel
+# Ports for the platform: 2053 = 3x-ui panel (not used by the Rebecca node), 7777 = BackPack web panel
 EXPOSE 2053 7777
 
 ENTRYPOINT ["/entrypoint.sh"]

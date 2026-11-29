@@ -51,5 +51,4 @@ jobs:
           PANEL_PASSWORD: ${{ secrets.PANEL_PASSWORD }}
           BACKPACK_VERSION: ${{ vars.BACKPACK_VERSION }}
           XRAY_PANEL: ${{ vars.XRAY_PANEL }}
-          REBECCA_ADMIN_USERNAME: ${{ vars.REBECCA_ADMIN_USERNAME }}
-          REBECCA_ADMIN_PASSWORD: ${{ secrets.REBECCA_ADMIN_PASSWORD }}
+          REBECCA_NODE_BUNDLE: ${{ secrets.REBECCA_NODE_BUNDLE }}
