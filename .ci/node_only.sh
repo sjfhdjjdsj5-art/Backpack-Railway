@@ -97,6 +97,7 @@ check "log gives the address for the panel" wait_log ci-node 'give this node the
 check "port 62050 opens" wait_listen ci-node 62050 30
 check "port 62050 is public" public_on ci-node 62050
 check "panel connects through the proxy" python3 "$HERE/nodectl.py" wait connected 180
+check "node accepts the seeded usage numbering" no_log ci-node 'failed to load usage spool'
 check "Xray API opens" wait_listen ci-node 62051 90
 expect "Xray API stays local" "127.0.0.1 62051" "$(listening ci-node | grep ' 62051$' | sort -u)"
 expect "client with the node's key" accepted "$(probe bundle.pem bundle.pem)"
@@ -181,6 +182,8 @@ wait_listen ci-node 2002 60
 docker exec ci-node sh -c 'kill -9 $(pidof rebecca-node)'; sleep 3
 check "and comes back with a restart policy" wait_listen ci-node 2002 60
 check "traffic again" traffic
+check "panel counts it after the restarts (300 MiB)" python3 "$HERE/nodectl.py" usage $((MiB60 * 5))
+check "saved usage file still readable" no_log ci-node 'failed to load usage spool'
 
 echo "=== certificate that is valid but not the panel's ==="
 node -e "REBECCA_NODE_BUNDLE=$(cat other_cert.pem other_key.pem)"
@@ -201,6 +204,7 @@ check "node listens" wait_listen ci-node 62050 30
 sleep 5
 check "panel connects again" python3 "$HERE/nodectl.py" reconnect
 check "traffic" traffic
+check "panel counts it on a node without saved data (360 MiB)" python3 "$HERE/nodectl.py" usage $((MiB60 * 6))
 
 [ $FAILED = 0 ] && echo "ALL CHECKS PASSED" || echo "SOME CHECKS FAILED"
 exit $FAILED

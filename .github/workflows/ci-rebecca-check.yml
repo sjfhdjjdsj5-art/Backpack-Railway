@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0
       - name: Build the node-only image
         run: |
-          git worktree add /tmp/nodewt 8a1172851760db07d9bc1fba820b4b87d97a9a94
+          git worktree add /tmp/nodewt 59e82c55abc17a74abf396c313626d4325b1f9bb
           docker build -t bprw:node /tmp/nodewt
       - name: Build the image of the Rebecca panel (the other side)
         run: |
