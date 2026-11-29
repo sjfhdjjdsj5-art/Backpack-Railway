@@ -1,595 +1,74 @@
 <p align="center"><b>English</b> · <a href="README_FA.md">فارسی</a></p>
 
-# Backpack-Railway
+# Rebecca Node on Railway
 
-Run the **BackPack** tunnel together with Xray on **Railway** or **Fly.io**: either with the **Sanaei / 3x-ui** panel in the same container, or as a **Rebecca node** that you manage from your own Rebecca panel (for example on your Iran server). **Fork** this project, deploy your fork, and put your tunnel's setup link in a variable. That's it.
+A **Rebecca node and nothing else**, ready to deploy on Railway: [rebecca-node](https://github.com/rebeccapanel/rebecca-node) and the Xray it runs, on Alpine Linux. No panel and no BackPack tunnel. Your own [Rebecca panel](https://github.com/rebeccapanel/Rebecca) (for example on your Iran server) connects to the node directly, through a Railway TCP Proxy.
 
-> Based on BackPack by Amin Mohammadi (AminMGMT)
-> https://github.com/AminMGMT/BackPack
-
-This repository is **unofficial** and is not BackPack itself: at build time it only downloads the official BackPack release binary and verifies its checksum. 3x-ui comes from the official `ghcr.io/mhsanaei/3x-ui` image; the Rebecca node and the Xray it runs are downloaded from their official releases at pinned versions, and checksum-verified. See [License and credits](#license-and-credits).
-
-| Platform | Status | Start here |
-|---|---|---|
-| **Railway** | Works out of the box | [Install in 5 steps](#install-in-5-steps) |
-| **Fly.io** | Works with the included GitHub Action or `fly-deploy.sh` | [Fly.io](#flyio) |
-| **Blitz.cloud** | Not allowed by its terms | [Blitz.cloud](#blitzcloud) |
-
-## Contents
-
-- [What does this project do?](#what-does-this-project-do)
-- [Install in 5 steps](#install-in-5-steps)
-- [Updating your fork](#updating-your-fork)
-- [Variables](#variables)
-- [Sanaei panel or Rebecca node](#sanaei-panel-or-rebecca-node)
-- [Testing the connection](#testing-the-connection)
-- [Port forwarding](#port-forwarding)
-- [Persistence](#persistence)
-- [Fly.io and Blitz.cloud](#flyio-and-blitzcloud)
-- [Security](#security)
-- [Troubleshooting](#troubleshooting)
-- [Technical details](#technical-details)
-- [License and credits](#license-and-credits)
-
----
-
-## What does this project do?
-
-BackPack is a tunnel between an **Iran server** and a **foreign (kharej) server**. Here the foreign server is this container, running on Railway or Fly.io. You create the tunnel on the Iran server, copy its **Setup Link** (`backpack://…`), and hand it to the platform. The container then connects to Iran by itself and keeps the tunnel up. Because the container is the one that opens the connection, the platform does not have to expose any port for the tunnel.
-
-Four things run inside the container:
-
-| What | Role |
-|---|---|
-| BackPack tunnel | Built from `TUNNEL_LINK`; delivers traffic to your inbounds (and, in node mode, your Rebecca panel's connection to the node) |
-| Xray panel or node | **3x-ui** (default; the panel for creating inbounds, port `2053`) or a **Rebecca node** (no panel), chosen with [`XRAY_PANEL`](#sanaei-panel-or-rebecca-node) |
-| BackPack web panel | Tunnel status and logs, port `7777`, served only under a secret path |
-| BackPack watchdog | Brings a tunnel back up if it drops |
+> This branch (`claude/rebecca-node`) is meant to be deployed on its own. **Do not merge it into `main`**: that would remove the BackPack + 3x-ui project.
 
 ```text
- User ─▶ Iran server :443
-               ▲
-               ║  BackPack tunnel — the container (Railway / Fly.io) dials OUT to Iran
-               ▼
- Container ─▶ 127.0.0.1:<port> ─▶ Xray inbound (made in 3x-ui, or in your Rebecca panel)
+Rebecca panel ──▶ Railway TCP Proxy (xxxx.proxy.rlwy.net:11105) ──▶ rebecca-node :62050 ──▶ Xray
 ```
 
----
+## Setup
 
-## Install in 5 steps
+You need a running Rebecca panel. **The panel connects to the node**, not the other way round.
 
-> This is the Railway route. On Fly.io follow [Fly.io](#flyio) instead.
+**1. Add the node in your panel.** **Nodes → Add Node**: give it a name. You get the address and the control port in step 4, so for now any value will do (for example `127.0.0.1` and `62050`). After saving, copy the whole **Node install bundle**: a certificate and a private key, from the first `-----BEGIN` line to the last `-----END` line.
 
-1. **Fork** this repository.
-2. On the **Iran server**, create the tunnel and copy its **Setup Link**.
-3. In **Railway**, deploy your fork.
-4. Put the link and a panel password in **Variables**.
-5. Create a **domain**, read the logs, and create an inbound in the panel.
+**2. Deploy on Railway** from this repository (or your fork), and in the service's **Settings → Source** choose the branch `claude/rebecca-node`.
 
-The steps below use the default panel, 3x-ui. For a Rebecca node, steps 1–3 and creating the domain are the same; take the rest from [Setting up the Rebecca node](#setting-up-the-rebecca-node).
+**3. Add one variable** (**Variables → New Variable**): name `REBECCA_NODE_BUNDLE`, value: the whole bundle. Several lines are fine, and so is a value whose lines got joined when pasting.
 
-### 1. Fork the project
-
-At the top of this repository on GitHub, click **Fork**, then **Create fork**. From now on you work with your own fork.
-
-> **Never write a link, password or token into your fork's files.** A fork of a public repository is public. Every secret goes only into **Railway → Variables**.
-
-### 2. Create the tunnel on the Iran server
-
-If BackPack is not installed on the Iran server yet:
-
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/AminMGMT/BackPack/main/install.sh)
-```
-
-Then open the menu:
-
-```bash
-sudo backpack
-```
-
-and follow this path (accept the defaults for everything else):
-
-```text
-1. Setup Iran
-→ Reverse
-→ Transport            start with TCP or TCP Mux
-→ Iran IP Or Domain    the address Railway must connect to
-→ Tunnel Port          e.g. 3002
-→ Forwarded Ports      e.g. 443=127.0.0.1:2002   (see "Port forwarding")
-→ Tunnel Name
-→ Security Token       generated for you; press Enter
-→ How Should The Tunnel Be Tuned?   Turbo
-```
-
-The final summary shows a **Setup Link** — a single `backpack://…` line. Copy it **in full**. Then open the tunnel port and each forwarded port in the Iran server's firewall:
-
-```bash
-ufw allow 3002/tcp     # the tunnel port (use /udp for UDP tunnels such as KCP)
-ufw allow 443/tcp      # the port your users connect to
-```
-
-You can get the link again later from `sudo backpack` → `Manage` → `Setup Link`.
-
-**Which transport?** TCP and TCP Mux are a good start; TCP + Stealth, WS/WSS and UDP + KCP + FEC also work on Railway. **PCK** (needs `iptables` and raw socket access) and **Direct** tunnels (Iran has to connect out to the foreign server) do not work on Railway. For help choosing, see [Choosing a transport](https://github.com/AminMGMT/BackPack/blob/main/docs/choosing-a-transport.md).
-
-### 3. Deploy your fork on Railway
-
-1. Sign in at [railway.com](https://railway.com) and choose **New Project → Deploy from GitHub repo**.
-2. If your fork is not listed, click **Configure GitHub App** and give Railway access to it.
-3. Select your fork (`<your-username>/Backpack-Railway`). Railway finds the `Dockerfile` and builds it; this takes a few minutes.
-
-### 4. Set the variables
-
-Open the service → **Variables** tab → **Raw Editor**, and paste these three lines (with your own values):
-
-```env
-TUNNEL_LINK=backpack://PASTE-THE-FULL-LINK-HERE
-PANEL_PATH=k7Hq2mVx9TnPaw
-PANEL_PASSWORD=choose-a-strong-password
-```
-
-`TUNNEL_LINK` is the full link from step 2. `PANEL_PATH` is the secret path of the BackPack panel (8–64 letters, digits, `_` or `-`) and `PANEL_PASSWORD` is its password (at least 8 characters). Click **Deploy** and the service restarts with the new values.
-
-### 5. Create a domain and check that it works
-
-**Settings → Networking → Generate Domain**; when it asks for the port, enter `7777`. (Every Railway service has one domain with one target port; to see the 3x-ui panel instead, change that number to `2053`.) **Keep Replicas at 1** — two containers using the same token kick each other off the tunnel.
-
-Under **Deployments → View Logs** you should see:
-
-```text
-[panel] web panel on port 7777 under /k7Hq2mVx9TnPaw/ (anything outside that path answers 404)
-[tunnel-setup] Applying the setup link from TUNNEL_LINK...
-[tunnel-setup] Tunnel is up and connected.
-```
-
-If the last line is this instead, it is not an error: the tunnel was built and keeps retrying on its own (likely causes are in [Troubleshooting](#troubleshooting)):
-
-```text
-[tunnel-setup] Tunnel is running but has not connected yet; supervisord keeps it running and it keeps retrying on its own.
-```
-
-Now:
-
-- **BackPack panel:** open `https://<your-railway-domain>/<PANEL_PATH>/` and sign in with `PANEL_PASSWORD`. (The address without the path deliberately returns `404`.)
-- **3x-ui:** temporarily set the domain's Target Port to `2053` and open `https://<your-railway-domain>/`. The first time, both username and password are `admin`; **change them immediately.** Create an **inbound whose port is exactly the one you put in the Iran server's Forwarded Ports** (`2002` in the example). The tunnel delivers traffic to `127.0.0.1:2002` inside the container, and if nothing listens there the log says `nothing is listening on 127.0.0.1:2002 on THIS server`.
-- **Clients:** in the user's client config, use the **Iran server's IP** and the **public port** (e.g. `443`), not the Railway address.
-
----
-
-## Updating your fork
-
-When this repository changes, open your fork on GitHub and click **Sync fork → Update branch**. By default Railway builds and deploys again on every new commit.
-
-Each build also fetches the latest official BackPack release (the versions of the Rebecca node and its Xray are pinned in the `Dockerfile` and change only when this project changes them). To stay on one version, add `BACKPACK_VERSION=v1.8.5` to Variables (the version this project was tested with). If Railway does not pass that variable to the build, change the default of `ARG BACKPACK_VERSION` in your fork's `Dockerfile` instead.
-
-On Fly.io, after **Sync fork** run the *Deploy to Fly.io* workflow again (or set `FLY_AUTODEPLOY`); see [Fly.io](#flyio).
-
----
-
-## Variables
-
-Set them in **Railway → Variables**. On Fly.io, `TUNNEL_*`, `TEST_LINK`, `PANEL_PATH` / `PANEL_PASSWORD`, `XRAY_PANEL` and `REBECCA_NODE_BUNDLE` are Fly secrets (the GitHub Action and `fly-deploy.sh` set them for you), `BACKPACK_VERSION` is a build argument, and `PANEL_PORT` must match `internal_port` in `fly.toml`.
-
-| Variable | Required? | Default | Description |
-|---|---|---|---|
-| `TUNNEL_LINK` | To build the tunnel | empty | The full Setup Link `backpack://…` (the whole `sudo backpack link apply 'backpack://…'` line printed with it works too). If empty, no tunnel is created. **It contains the tunnel's token; keep it secret.** |
-| `TEST_LINK` | No | empty | A Connection Test link `backpack://t.…` (or the whole `sudo backpack link apply 'backpack://t.…'` line). Runs BackPack's Connection Test when the container starts and prints the verdict in the log. See [Testing the connection](#testing-the-connection). Remove it when you are done |
-| `TUNNEL_NAME` | No | name suggested by the link | Overrides the tunnel name |
-| `TUNNEL_HOST` | No | empty | Iran server address; only needed if the link does not carry it |
-| `PANEL_PATH` | Recommended | random | Secret path of the BackPack panel, 8–64 characters from `A-Z a-z 0-9 _ -` |
-| `PANEL_PASSWORD` | Recommended | random | BackPack panel password, 8–128 characters |
-| `PANEL_PORT` | No | `7777` | Port of the BackPack panel. The Railway domain's Target Port (or `internal_port` in `fly.toml`) must match |
-| `BACKPACK_VERSION` | No | `latest` | BackPack version used at build time, e.g. `v1.8.5` |
-| `XRAY_PANEL` | No | `sanaei` | What runs next to the tunnel: `sanaei` (the 3x-ui panel; `3x-ui` works too) or `rebecca` (only the Rebecca node; `rebecca-node` works too). Any other value stops the container with an error in the log |
-| `REBECCA_NODE_BUNDLE` | In node mode | empty | The **Node install bundle** your Rebecca panel gives for this node, whole: certificate and private key. See [Setting up the Rebecca node](#setting-up-the-rebecca-node). **Keep it secret.** |
-| `REBECCA_NODE_PUBLIC` | No | `false` | Node mode only. `true`: the panel connects to port `62050` directly, without the tunnel. See [Connecting directly](#connecting-directly-without-the-tunnel-railway) |
-
-- An invalid `PANEL_*` value is ignored and the reason is printed in the log.
-- If you leave `PANEL_PATH` or `PANEL_PASSWORD` unset, a **new value is generated on every deploy or restart** and printed once in the log (on Fly.io: `fly logs`), between two `=====` lines.
-- Every deploy (and every restart) starts with a fresh container filesystem and rebuilds the tunnel from `TUNNEL_LINK`. If you change something on the Iran server (ports, transport), get a new link from `Manage → Setup Link`, put it in `TUNNEL_LINK` and deploy again (on Fly.io: `fly secrets set TUNNEL_LINK='backpack://...' -a <app>`, which redeploys the machine so the new value takes effect).
-
----
-
-## Sanaei panel or Rebecca node
-
-One variable picks what the container runs next to the tunnel. Change it and deploy again; the tunnel and the BackPack panel stay the same.
-
-| `XRAY_PANEL` | What runs | Where you manage it |
-|---|---|---|
-| not set, or `sanaei` | The [3x-ui](https://github.com/MHSanaei/3x-ui) panel | This container, port `2053`. First sign-in is `admin` / `admin`; change it at once |
-| `rebecca` | Only [rebecca-node](https://github.com/rebeccapanel/rebecca-node). **No panel runs here** | Your own [Rebecca panel](https://github.com/rebeccapanel/Rebecca) on another server (for example in Iran), through the tunnel |
-
-- **Both keep their data in the same volume** (`/etc/x-ui`; the node uses the folder `rebecca-node` inside it). Switching back and forth deletes nothing, but 3x-ui's inbounds and users are not moved to your Rebecca panel.
-- **Add the volume** (see [Persistence](#persistence)).
-- On Fly.io the app remembers `XRAY_PANEL`. To go back, deploy with `XRAY_PANEL=sanaei` (deleting the GitHub variable alone does not change the app).
-
-### Setting up the Rebecca node
-
-You need a working Rebecca panel. **The panel connects to the node** (not the other way round), here through the same tunnel:
-
-```text
- Rebecca panel (Iran) ─▶ Iran 127.0.0.1:62060 ═ BackPack tunnel ═▶ container 127.0.0.1:62050  rebecca-node
- User                 ─▶ Iran :443            ═ BackPack tunnel ═▶ container 127.0.0.1:2002   Xray inbound
-```
-
-**1. Add the node's port to the tunnel (Iran server).** In **Forwarded Ports**, next to your users' ports, add the node's port (on an existing tunnel: `Manage → Edit → Change forwarded ports`):
-
-```text
-443=127.0.0.1:2002, 127.0.0.1:62060=127.0.0.1:62050
-```
-
-The first `127.0.0.1:` makes port `62060` reachable only from the Iran server itself, not from the internet. `62060` avoids a clash with a node that may already use `62050` on that server; any free port works.
-
-If your **panel is on another server** (or runs in Docker without host networking, so its `127.0.0.1` does not reach the tunnel server): write `62060=127.0.0.1:62050`, open port `62060` in the tunnel server's firewall for the panel's IP only, and in step 2 use the tunnel server's address instead of `127.0.0.1`.
-
-**2. Add the node in your Rebecca panel.** **Nodes → Add Node**:
-
-| Field | Value |
-|---|---|
-| Address | `127.0.0.1` |
-| Control port | `62060` (the port you chose on the Iran server) |
-
-After saving, the panel shows the **Node install bundle**. **Copy all of it** (or use "Download install bundle"). Later you can copy the same text from the node's edit page, under "Certificate". It has two parts and both are needed:
-
-```text
------BEGIN CERTIFICATE-----
-...
------END CERTIFICATE-----
------BEGIN RSA PRIVATE KEY-----
-...
------END RSA PRIVATE KEY-----
-```
-
-**3. Set the variables** (Railway → **Variables**):
-
-```env
-XRAY_PANEL=rebecca
-TUNNEL_LINK=backpack://PASTE-THE-FULL-LINK-HERE
-PANEL_PATH=k7Hq2mVx9TnPaw
-PANEL_PASSWORD=choose-a-strong-password
-```
-
-Then add one more with **New Variable**: name `REBECCA_NODE_BUNDLE`, and paste **the whole install bundle** as its value. Several lines are fine; it is still read if the lines get joined when pasting.
-
-On **Fly.io**: create a GitHub secret `REBECCA_NODE_BUNDLE` and set the variable `XRAY_PANEL` = `rebecca`, or from your computer (with the file downloaded from the panel):
-
-```bash
-export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
-bash fly-deploy.sh        # together with TUNNEL_LINK and PANEL_*, as in the Fly.io section
-```
-
-**4. Deploy and check.** The log should show:
+**4. Open the node's port.** **Settings → Networking → TCP Proxy**, enter `62050`, and redeploy. The log then shows:
 
 ```text
 [rebecca-node] install bundle taken from REBECCA_NODE_BUNDLE
-[rebecca-node] starting rebecca-node 1.8.0 on 127.0.0.1:62050
-```
-
-and the node in your panel should turn **Connected** (if it does not after a minute or two, press "Reconnect" and see [Troubleshooting](#troubleshooting)).
-
-**5. Inbounds and users** are made in your panel as usual. Two things must match the tunnel: the **inbound's port** is the container-side port in Forwarded Ports (`2002` in the example), and in the **host** of that inbound **Address** = the Iran server's IP and **Port** = the public port (`443`). Note that inbounds belong to the panel's core config, so every node that uses that config runs them.
-
-### Connecting directly, without the tunnel (Railway)
-
-If you do not want the tunnel for now, the panel can connect straight to the node. The panel's server must be able to reach Railway's TCP Proxy address.
-
-1. In **Variables**, next to `XRAY_PANEL=rebecca` and `REBECCA_NODE_BUNDLE`, add this (`TUNNEL_LINK` is not needed):
-
-```env
-REBECCA_NODE_PUBLIC=true
-```
-
-2. In Railway: **Settings → Networking → TCP Proxy**, enter port `62050` and redeploy. Railway gives you an address and a port, such as `xxxx.proxy.rlwy.net:11105`.
-3. The log repeats them:
-
-```text
-[rebecca-node] starting rebecca-node 1.8.0 on 0.0.0.0:62050
+[rebecca-node] starting rebecca-node 1.8.0 on port 62050
 [rebecca-node] In your Rebecca panel give this node the address xxxx.proxy.rlwy.net and the control port 11105.
 ```
 
-4. In your Rebecca panel set the node's **address** and **control port** to these, then press reconnect.
+**5. In your panel** set the node's **address** and **control port** to those values (the port Railway gave, not `62050`) and press reconnect. The node should show as **connected**.
 
-If it does not connect, check from the panel's server that the address is open:
+**6. Let your users in.** The steps above only connect the panel. Users must reach an inbound from outside too:
 
-```bash
-timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo closed
-```
+- In the panel, create an inbound with the **WebSocket** transport and no TLS, listening on `0.0.0.0`, on a free port such as `2002` (not `62050` or `62051`).
+- In Railway: **Settings → Networking → Generate Domain**, target port `2002`.
+- In that inbound's **host**: address = the Railway domain, port `443`, security **TLS**, SNI and Host = the same domain.
 
-- The node's port is then visible on the internet, but the node only lets in a client holding this node's certificate and key (mutual TLS).
-- **This only connects the panel to the node.** Your users must reach the inbound from outside too. On Railway that means an HTTP domain whose target port is the inbound's port, a WebSocket inbound listening on `0.0.0.0`, and port `443` with TLS in the host. This path has not been tested yet.
-- These steps are for Railway. On Fly.io a separate TCP service in `fly.toml` is needed, which this repository does not set up.
+Inbounds are part of the panel's core configuration: every node that uses the same configuration runs them.
 
-### Notes on the node
+**Optional: a volume.** Attach a Railway Volume with the mount path `/var/lib/rebecca-node`. The node then keeps its last configuration across redeploys and can start Xray while the panel is unreachable. Without it, the node waits for the panel to send the configuration again.
 
-- **Do not turn on `Real client IP` (PROXY protocol) on the tunnel that carries the node's port.** The panel can no longer connect to the node. So with this tunnel Xray does not see users' real IP addresses.
-- By default the node listens only on the container's `127.0.0.1` and is reachable only through the tunnel. Without a tunnel, see [Connecting directly](#connecting-directly-without-the-tunnel-railway).
-- The bundle is saved in the volume. While the variable is set, its value is what is used. If you generate a new certificate for the node in the panel, update the variable and deploy again.
-- **The bundle contains a private key**; treat it like a password.
-- If the panel is unreachable, the node keeps working with its last configuration (after a restart too, given the volume).
-- The panel reads users' traffic from the node every few seconds. While the node stays up, traffic made during a panel outage is kept and counted later; but **if the node restarts or is redeployed, traffic the panel has not read yet is not counted** (rebecca-node does not save it when it stops).
-- Per-user speed and IP limits, and non-Xray protocols (OpenVPN, WireGuard, …), are **not expected to work** inside the container: they need firewall rights and kernel features. These, and updating the Xray core from the panel, have not been tested.
-- Do **not** use the node's **reboot, restart service and update service** buttons in the panel; they expect a normal server.
-- Versions are pinned: rebecca-node `v1.8.0` and Xray `v26.5.9` (tested with panel `v1.9.5`). To change them, edit the `Dockerfile` and the checksums in `rebecca.sha256`.
+## Variables
 
----
+| Variable | Required | Meaning |
+|---|---|---|
+| `REBECCA_NODE_BUNDLE` | Yes (with a volume: at least the first time) | The **Node install bundle** your panel gives for this node, whole. **Keep it secret.** If you generate a new certificate in the panel, update the variable and redeploy |
 
-## Testing the connection
-
-`TEST_LINK` runs BackPack's own **Connection Test** inside the container: it builds a few temporary test tunnels between this container and your Iran server, measures what gets through for several minutes, and prints the verdict in the log. It builds no real tunnel and changes nothing, so you can try it before `TUNNEL_LINK`, or on a host you are not sure about (Railway, Fly.io).
-
-1. On the Iran server run `sudo backpack` and choose **`0) Connection Test`**. **Leave it open**: the link only works while that test runs.
-2. Copy the link it shows (it starts with `backpack://t.`). The whole line `sudo backpack link apply 'backpack://t.…'` is fine too.
-3. Put it in `TEST_LINK` and deploy. Railway: **Variables**. Fly.io: a GitHub secret named `TEST_LINK` and run the workflow again, or `fly secrets set TEST_LINK='backpack://t.…' -a <app>`.
-4. Read the log for lines that start with `[connection-test]` (Fly.io: `fly logs`). The Iran server shows the results of the same test.
-5. When you are done, remove `TEST_LINK`: delete the Railway variable, or on Fly.io run `fly secrets unset TEST_LINK -a <app>` (and delete the GitHub secret).
-
-- A Connection Test link is **not** a Setup Link. A test link in `TUNNEL_LINK`, or a Setup Link in `TEST_LINK`, builds nothing and the log says which one belongs where.
-- The test runs again at every start of the container. If `TEST_LINK` is still set after the test on the Iran server has ended, the log only says that the test did not complete.
-- For a clean measurement, test before the real tunnel exists (leave `TUNNEL_LINK` empty): a tunnel that is already running shares the same connection and can disturb the numbers.
-- The test link carries the test's secret: keep it in Variables or secrets like `TUNNEL_LINK`, and not in your fork.
-
----
-
-## Port forwarding
-
-On the Iran server, **Forwarded Ports** decides which public port goes to which port **inside the container**:
-
-| Entry | Meaning |
-|---|---|
-| `443=127.0.0.1:2002` | Users connect to Iran:`443`; the tunnel delivers to `127.0.0.1:2002` in the container |
-| `443=127.0.0.1:2002, 8443=127.0.0.1:2003` | Several inbounds over one tunnel |
-| `443=127.0.0.1:2002\|127.0.0.1:2003` | Two backends, balanced and health-checked |
-| `10000-10009` | A range; each port to the same port |
-
-> **A bare `443` does not mean "any port".** It means something must really listen on `127.0.0.1:443` inside the container. If your inbound is on `2002`, write `443=127.0.0.1:2002`.
-
-- An inbound's port must not be `7777` (BackPack panel). With 3x-ui, `2053` (the panel) and `2096` (its subscription server) are taken too; in node mode, `62050` and `62051`.
-- If an inbound needs **UDP**: on the Iran server turn on `Manage → Edit → Forward UDP` and run `ufw allow <port>/udp`.
-- For the **real client IP**: first turn on **Accept Proxy Protocol** in the inbound, then `Manage → Edit → Real client IP` on the Iran server. The reverse order breaks every connection. **Do not turn it on for the tunnel that carries a Rebecca node's port** (see [Notes on the node](#notes-on-the-node)).
-- Do not tunnel the admin panel port (2053).
-
-Full reference: [Port mappings](https://github.com/AminMGMT/BackPack/blob/main/docs/port-mappings.md) and [Behind a panel](https://github.com/AminMGMT/BackPack/blob/main/tutorial/behind-a-panel.md).
-
----
-
-## Persistence
-
-The Railway container's filesystem is rebuilt on every deploy:
-
-| What | After a deploy |
-|---|---|
-| Tunnel, BackPack panel path and password | Still there; rebuilt from `TUNNEL_LINK` and `PANEL_*` |
-| 3x-ui data (inbounds, users, admin password) and the Rebecca node's files (install bundle, last configuration) | **Wiped**, unless you add a Volume |
-| Settings made inside the BackPack panel (2FA, Telegram) | Wiped |
-
-To keep them: right-click the project canvas in Railway → **Volume** (or press `Ctrl+K` and search for Volume), attach it to the service, and set the **Mount Path** to `/etc/x-ui`. Use this path in both modes (the Rebecca node keeps its files in `/etc/x-ui/rebecca-node`). Only that path is recommended; a Volume on `/etc/backpack` has not been tested.
-
-On **Fly.io** it is the same, and worse: the filesystem is also reset every time the machine restarts or is stopped, not only on deploys. The `fly.toml` in this repository mounts a Fly volume named `xui_data` on `/etc/x-ui`, and `fly-deploy.sh` creates it for you (in the region of the machine). Without that volume this data is lost at every restart (3x-ui goes back to `admin` / `admin`). The container warns about a missing volume in its log.
-
-On every platform, `entrypoint.sh` sets the 3x-ui panel port back to `2053` at each start; the rest of what is in the volume (users, inbounds, admin password) is kept.
-
----
-
-## Fly.io and Blitz.cloud
-
-Railway needs nothing special. On other platforms the tunnel can drop because the platform stops the app, or because its rules do not allow this kind of program.
-
-### Fly.io
-
-Fly stops a machine that receives no incoming web traffic, and a first deploy creates **two machines** by default. Both break this project: the tunnel only dials out, so Fly sees an idle app; and two machines with one `TUNNEL_LINK` take the tunnel away from each other, each with its own empty panel database. The `fly.toml` in this repository turns both off (no auto-stop, one machine, 512 MB, a volume on `/etc/x-ui`), and `fly-deploy.sh` does the whole deployment for you.
-
-#### Automatic: GitHub Actions (recommended)
-
-1. **Fork** this repository and enable Actions in your fork (the **Actions** tab, then *I understand my workflows, go ahead and enable them*).
-2. Create a Fly.io token that is allowed to create apps. On your computer, with [flyctl](https://fly.io/docs/flyctl/install/) installed and `fly auth login` done:
-
-   ```bash
-   fly tokens create org -o personal -x 8760h
-   ```
-
-   Copy the **whole** output. The token can manage everything in that Fly organization, so keep it only in this repository's secrets.
-3. In your fork open **Settings → Secrets and variables → Actions → New repository secret** and add:
-
-   | Secret | Value |
-   |---|---|
-   | `FLY_API_TOKEN` | the token from step 2 |
-   | `TUNNEL_LINK` | your BackPack Setup Link |
-   | `TEST_LINK` | optional: a Connection Test link, see [Testing the connection](#testing-the-connection) |
-   | `PANEL_PATH` | a secret path for the BackPack panel |
-   | `PANEL_PASSWORD` | a strong password |
-   | `REBECCA_NODE_BUNDLE` | Rebecca node only: the whole [node install bundle](#setting-up-the-rebecca-node) |
-
-4. Open **Actions → Deploy to Fly.io → Run workflow**. It creates the app (`backpack-<your GitHub name>`) and the volume, sets the secrets, deploys one machine and checks that it stays one. The end of the log shows your addresses.
-
-Optional **variables** (the *Variables* tab of the same page): `FLY_APP_NAME` (the app name; it must be unique on Fly.io), `FLY_REGION` (default `fra`; if the app already exists, the region of its machine is used, and a different value stops the script with an explanation, because a volume only works in its machine's region), `FLY_ORG` (default `personal`), `TUNNEL_NAME`, `TUNNEL_HOST`, `BACKPACK_VERSION`, `XRAY_PANEL` (`sanaei` or `rebecca`), and `FLY_AUTODEPLOY` = `true` to redeploy on every push. After **Sync fork**, run the workflow again (or use `FLY_AUTODEPLOY`).
-
-#### From your computer
-
-```bash
-export TUNNEL_LINK='backpack://...' PANEL_PATH='k7Hq2mVx9TnPaw' PANEL_PASSWORD='choose-a-strong-password'
-export FLY_APP_NAME=my-unique-app-name      # lowercase letters, digits, dashes
-# for a Rebecca node:  export XRAY_PANEL=rebecca REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"
-fly auth login
-bash fly-deploy.sh
-```
-
-Running it again just redeploys.
-
-#### Afterwards
-
-- The public address `https://<app>.fly.dev/<PANEL_PATH>/` shows the BackPack panel.
-- The 3x-ui panel is not public. Run `fly proxy 2053:2053 -a <app>` and open `http://localhost:2053/`. To expose it instead, change `internal_port` to `2053` in `fly.toml`, change the first-login `admin` / `admin` at once, and open the BackPack panel with `fly proxy 7777:7777 -a <app>`.
-- In node mode nothing listens on `2053`: if you set `internal_port` to `2053` earlier, set it to `7777` to see the BackPack panel (or use `fly proxy 7777:7777 -a <app>`).
-- Fly's own **Launch from GitHub** page writes a separate `fly.toml` into a new branch (`flyio-new-files`) that can change the region and the `internal_port`. Do not merge that branch; use the workflow or `fly-deploy.sh`.
-- The script checks the machine count for you. If you ever see two machines in `fly machine list`, run `fly scale count 1`.
-- If you already have an app with two machines and no volume, the cleanest fix is `fly apps destroy <app>` and then running the workflow again. Nothing is lost that a redeploy would not have wiped anyway.
-
-<details>
-<summary>Doing it by hand instead</summary>
-
-Put your own unique app name on the `app` line of `fly.toml`, then:
-
-```bash
-fly apps create <your-app-name>                     # the same name as the `app` line in fly.toml
-fly volumes create xui_data --size 1 --region fra    # the region in fly.toml
-fly secrets set TUNNEL_LINK='backpack://...' PANEL_PATH='k7Hq2mVx9TnPaw' PANEL_PASSWORD='choose-a-strong-password'
-fly deploy --ha=false
-fly machine list                                     # must show exactly ONE machine
-```
-
-</details>
-
-### Blitz.cloud
-
-**Do not use blitz.cloud for this.** Its [terms](https://blitz.cloud/terms/) (section 8, updated 16 November 2026) forbid running "a VPN, proxy or tunnel server that forwards internet traffic, such as Xray, V2Ray, sing-box", and an automated check pauses an app that contains such a program, without a person reviewing it first. A paid plan does not change that. If an app keeps going offline there, look for the email blitz.cloud sends when it pauses an app.
-
-
----
-
-## Security
-
-- **3x-ui: change the password right away** (first boot is `admin` / `admin`). The Railway domain is public and gets scanned (on Fly.io only if you published the panel). You can also change the panel's Web Base Path in 3x-ui's settings.
-- **Keep `REBECCA_NODE_BUNDLE` secret too** (only in Variables or secrets). It holds the node's private key. If it leaks, generate a new certificate for the node in the panel.
-- **Keep `TUNNEL_LINK` (and `TEST_LINK`) only in Railway Variables or in Fly / GitHub secrets** — not in your fork, a chat, an issue or a log. Anyone who has it can connect to your Iran server in your place. If it leaks, change the token on the Iran server and get a new link.
-- The BackPack panel **lives under a secret path and everything outside it returns `404`.** Pick `PANEL_PATH` as randomly and as long as a password. Under **Settings → Security** you can also turn on two-factor sign-in.
-- After 5 wrong passwords, sign-in is blocked for 10 minutes. Behind a platform proxy (Railway, Fly.io) all visitors can appear to come from one IP address, so a few failed attempts can lock everyone out for a while.
-- Do **not** turn on the **HTTPS** option in the BackPack panel's settings; the panel serves plain HTTP and Railway or Fly.io provides the TLS.
-
----
+Variables of the BackPack project (`TUNNEL_LINK`, `XRAY_PANEL`, `PANEL_PATH`, `PANEL_PASSWORD`, `REBECCA_NODE_PUBLIC`) are ignored here; you can delete them.
 
 ## Troubleshooting
 
-| Symptom | Cause and fix |
+| What you see | Cause and fix |
 |---|---|
-| The Railway address returns `404` without a path | Normal for the BackPack panel. Open `https://<domain>/<PANEL_PATH>/` |
-| `502` or "Application failed to respond" | Set the domain's Target Port to `7777` (BackPack panel) or `2053` (3x-ui; nothing is there in node mode); keep the BackPack panel's HTTPS off; check the logs |
-| The 3x-ui login page shows instead of the BackPack panel | Target Port is `2053`; set it to `7777` |
-| I don't know the panel path or password | Set `PANEL_PATH` and `PANEL_PASSWORD` in Variables (Railway) or with `fly secrets set` (Fly.io) and deploy again. If they are not set, the generated ones are printed once in the log |
-| "too many failed attempts" | Sign-in lockout; wait 10 minutes |
-| `PANEL_PATH ignored` or `PANEL_PASSWORD ignored` | The value is invalid; fix its length and characters as in [Variables](#variables) |
-| `TUNNEL_LINK is not set` | The variable is empty |
-| `TUNNEL_LINK holds a Connection Test link` | `backpack://t.…` is a test link and builds no tunnel. Put it in `TEST_LINK`, and put the Setup Link from `Manage → Setup Link` in `TUNNEL_LINK` |
-| `TEST_LINK holds a Setup Link` | The other way round: a Setup Link goes in `TUNNEL_LINK`. `TEST_LINK` needs the link of `sudo backpack` → `0) Connection Test` |
-| `The test did not complete` | The test is no longer open on the Iran server, or its link is old or incomplete. Start a new Connection Test there, copy its new link, and look above the message for BackPack's reason (for example that the Iran server's test coordinator never answered: wrong address, or a firewall in between) |
-| `link apply failed (exit N)` | The link is incomplete or damaged. Copy the whole `backpack://…`, or get a fresh one from `Manage → Setup Link` |
-| `Tunnel is running but has not connected yet` | Iran firewall (tunnel port; `udp` for KCP), the tunnel not running on Iran, the address inside the link, or a filtered route. On the Iran server run `Manage → Status` and `Health Check` |
-| `nothing is listening on 127.0.0.1:<port> on THIS server` | The tunnel is fine but there is no inbound. Create an inbound on that port in the panel (node mode: also check that the node is **Connected** in your panel), or change the forwarded ports on the Iran server (`Manage → Edit → Change forwarded ports`) and update `TUNNEL_LINK` |
-| The tunnel is connected but clients can't connect | The inbound port is wrong, UDP is needed but off, or the Iran firewall is closed (see [Port forwarding](#port-forwarding)) |
-| Inbounds vanished after a deploy | No Volume (see [Persistence](#persistence)). If they vanished right after changing `XRAY_PANEL`: 3x-ui and Rebecca have separate data; switch back to see the others |
-| `ERROR: XRAY_PANEL is '…'` and the container keeps restarting | Set `XRAY_PANEL` to `sanaei` or `rebecca`, or remove it |
-| `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE is not set` | The variable is empty and no bundle is saved in the volume. Set the [install bundle](#setting-up-the-rebecca-node) and deploy. The tunnel and the BackPack panel work meanwhile |
-| `[rebecca-node] NOT STARTED: REBECCA_NODE_BUNDLE cannot be used` | The text is incomplete. Paste both blocks, `CERTIFICATE` and `PRIVATE KEY`, each from its `-----BEGIN` line to its `-----END` line |
-| The node shows an error in the Rebecca panel, such as `node gRPC dial failed … context deadline exceeded` | Check in this order: is the tunnel connected? Is the node's port in Forwarded Ports (`127.0.0.1:62060=127.0.0.1:62050`)? Do the node's address and control port in the panel match it? Is `Real client IP` off? Is `REBECCA_NODE_BUNDLE` the latest bundle of this node? Does the container log show `starting rebecca-node`? Then press "Reconnect" |
-| Rebecca: users' links show `{SERVER_IP}` or a wrong address | In your panel, set **Address** and **Port** of the host ([step 5](#setting-up-the-rebecca-node)) |
-| `Creating new database with admin/admin` in the log after a restart | The 3x-ui database was not on a persistent volume (see [Persistence](#persistence)) |
-| `securecookie: the value is not valid` in the 3x-ui log, and you keep getting logged out | The browser holds a login cookie signed by an older 3x-ui database. It happens when the database was lost or two machines are running (Fly.io): make sure there is exactly one machine and the `xui_data` volume, then clear the site's cookies and sign in again |
-| `autostopping machine … excess capacity` in `fly logs` | Fly stopped an idle machine: the app was not deployed with this repository's `fly.toml` (`auto_stop_machines` must be `"off"`). Redeploy with the workflow or `fly-deploy.sh` |
-| `needs volumes with name 'xui_data'` when deploying | There is no `xui_data` volume in the machine's region: `fly volumes create xui_data --region <region shown by fly machine list> --size 1 -a <app>` |
-| Fly.io shows two machines | `fly scale count 1 -a <app>` (the script does this itself) |
-| The tunnel keeps dropping and reconnecting | Only one container may use a given `TUNNEL_LINK`; a second one takes the connection from the first. Railway: Replicas = 1; Fly.io: one machine; stop any old deployment still running elsewhere |
-| `sysctl` warnings in the tunnel log | Harmless; the container may not change kernel parameters |
+| `NOT STARTED: REBECCA_NODE_BUNDLE is not set` | Add the variable and redeploy |
+| `NOT STARTED: REBECCA_NODE_BUNDLE cannot be used` | The text is incomplete. Paste both the `CERTIFICATE` and the `PRIVATE KEY`, each from its `-----BEGIN` line to its `-----END` line |
+| `Make port 62050 reachable from the panel` | There is no TCP Proxy yet, or the service was not redeployed after adding it |
+| `the Railway TCP Proxy points at port …` | Change the TCP Proxy's port to `62050` |
+| Panel: connection timeout | Are the node's address and control port the ones in the log? From the panel's server run `timeout 5 bash -c '</dev/tcp/ADDRESS/PORT' && echo open \|\| echo closed`. If it says `closed` while the service is running, the path from that server to Railway is probably blocked |
+| Panel: TLS / certificate error | The variable holds another node's bundle, or an old one |
+| The log shows messages about BackPack or a tunnel | Railway is deploying another branch: choose `claude/rebecca-node` in **Settings → Source** |
 
----
+## Notes
 
-## Technical details
+- Port `62050` is visible on the internet, but the node only lets in a client that holds this node's certificate and key (mutual TLS). Xray's API stays on `127.0.0.1`.
+- The panel reads the users' traffic from the node every few seconds. **Traffic the panel has not read yet is lost when the node restarts or is redeployed** (rebecca-node does not save it when it stops). If only the panel is away, it is counted later.
+- Do not use the node's **reboot, restart service and update service** buttons in the panel; they are meant for ordinary servers. To update, change the versions in `Dockerfile` and the checksums in `rebecca.sha256`.
+- Per-user speed and IP limits and non-Xray protocols (OpenVPN, WireGuard, …) are **not expected** to work in this container.
+- Pinned versions: rebecca-node `v1.8.0`, Xray `v26.5.9` (tested with panel `v1.9.5`).
+- Fly.io is not set up in this branch.
 
-<details>
-<summary>File layout</summary>
+## License
 
-| File | Role |
-|---|---|
-| `Dockerfile` | Starts from the 3x-ui image, installs `supervisor bash curl gawk`, downloads the BackPack binary (verified with `SHA256SUMS`) and `rebecca-node` and Xray (pinned, verified with `rebecca.sha256`), and copies the scripts |
-| `entrypoint.sh` | Reads `XRAY_PANEL` and prepares that mode (3x-ui: database and port `2053`, set again at every start), runs `panel-config.sh`, then `exec supervisord` |
-| `supervisord.conf` | Programs: `backpack-webui`, `backpack-monitor`, and `tunnel-setup` and `connection-test` (both one-shot); it includes the chosen panel's file |
-| `panel-sanaei.conf` / `panel-rebecca.conf` | The program of each mode: `x-ui`, or `rebecca-node` |
-| `rebecca-node.py` | Checks `REBECCA_NODE_BUNDLE`, saves it in the volume (mode `0600`) and runs `rebecca-node` |
-| `rebecca.sha256` | Checksums of the node and Xray downloads |
-| `panel-config.sh` | Writes `/etc/backpack/webui.json` from `PANEL_*` (atomically, mode `0600`) and generates random values when they are missing |
-| `apply-link.sh` | Runs `backpack link apply` with `TUNNEL_LINK` (and `TUNNEL_NAME`, `TUNNEL_HOST`). Exit code `4` ("created but not connected yet") counts as success |
-| `conn-test.sh` | Runs `backpack link apply` with the Connection Test link from `TEST_LINK` (after checking that it really is one, so a wrong value gets a clear message) and prefixes the output with `[connection-test]`. Without `TEST_LINK` it only says so |
-| `fake_systemctl.sh` | Stand-in for `systemctl` in a container without systemd |
-| `fake_journalctl.sh` | Stand-in for `journalctl`; reads logs from `/var/log` so the panel's Logs page works |
-| `fly.toml` | Fly.io settings: one machine, no auto-stop, a volume on `/etc/x-ui`. Railway ignores it |
-| `fly-deploy.sh` | One-command Fly.io deployment (app, volume, secrets, deploy, one-machine check); run by the workflow or by hand |
-| `.github/workflows/fly-deploy.yml` | The *Deploy to Fly.io* GitHub Action; it runs `fly-deploy.sh` |
-| `.dockerignore` | Keeps the docs and the Fly files out of the image |
-
-</details>
-
-<details>
-<summary>How the fake systemctl works</summary>
-
-BackPack manages its services with `systemctl` and `journalctl`, and the container has no systemd, so supervisord runs everything and these two scripts translate BackPack's commands:
-
-- For each tunnel BackPack writes `/etc/systemd/system/backpack-<name>.service`. On `start`, `restart` or `enable --now`, a supervisord program is generated from that unit's `ExecStart` into `/etc/supervisor/custom.d/<name>.conf` and kept in sync with it.
-- `is-active`, `is-enabled` and `show -p MainPID` are answered with `curl` over XML-RPC on `/run/supervisord.sock` (a few milliseconds instead of roughly 100 ms for `supervisorctl`), because the panel and the watchdog ask for the state constantly.
-- `backpack-webui` and `backpack-monitor` are static programs: they are only started, stopped or restarted. A restart of the panel is run detached from the panel itself so it cannot be cut off halfway.
-- `disable --now` on a tunnel being deleted also removes its program file, so it does not come back on the next boot.
-- Logs are size-capped (1 MB per file) and `systemctl` calls are recorded in `/var/log/fake_systemctl.log`.
-
-If you have a shell in the container (`railway ssh`, or `fly ssh console -a <app>` on Fly.io):
-
-```bash
-supervisorctl status
-tail -n 50 /var/log/backpack-webui.log
-tail -n 50 /var/log/backpack-monitor.log
-tail -n 50 /var/log/backpack-<name>.log
-tail -n 50 /var/log/fake_systemctl.log
-```
-
-</details>
-
-<details>
-<summary>Running locally with Docker</summary>
-
-```bash
-git clone https://github.com/<your-username>/Backpack-Railway.git
-cd Backpack-Railway
-
-docker build -t backpack-railway .
-# pin a version: docker build --build-arg BACKPACK_VERSION=v1.8.5 -t backpack-railway .
-
-# add  -e XRAY_PANEL=rebecca -e REBECCA_NODE_BUNDLE="$(cat node_install_bundle.pem)"  to run a Rebecca node
-docker run --rm -it \
-  -p 2053:2053 -p 7777:7777 \
-  -e TUNNEL_LINK='backpack://...' \
-  -e PANEL_PATH='k7Hq2mVx9TnPaw' \
-  -e PANEL_PASSWORD='a-strong-password' \
-  -v xui-data:/etc/x-ui \
-  backpack-railway
-```
-
-Then `http://localhost:7777/k7Hq2mVx9TnPaw/` is the BackPack panel and `http://localhost:2053/` is 3x-ui. The image builds for `amd64` and `arm64`.
-
-</details>
-
-<details>
-<summary>Limitations</summary>
-
-- **No systemd.** Anything that relies on systemd timers, cron, `ufw` or `iptables` does not work or has no effect inside the container — for example PCK and "restart every N hours" (set that to `0`).
-- **The filesystem is ephemeral** (on Fly.io across restarts too). Only what is in Variables / secrets or on a Volume survives.
-- **The 3x-ui panel port is fixed at `2053`.**
-- **One domain and one Target Port** per service (on Fly.io: one `internal_port` in `fly.toml`), so only one of the two ports (3x-ui or the BackPack panel) is reachable from outside at a time. If your Railway project offers a TCP Proxy, the second port can be exposed as well, but that path has no TLS and is not recommended for an admin panel.
-- The BackPack panel was written mainly for the Iran server; here it runs on the foreign side and is useful for watching this tunnel's status and logs.
-- A KCP tunnel has connected from Railway to an Iran server, but not every BackPack transport and feature has been tried in this container.
-
-</details>
-
----
-
-## License and credits
-
-This repository does not redistribute BackPack, 3x-ui or rebecca-node; it fetches them from their official sources at build time.
-
-- **BackPack** is by **Amin Mohammadi (AminMGMT)**, released under the **GNU Affero General Public License v3.0**: <https://github.com/AminMGMT/BackPack>. The licence covers the code only; the name "BackPack" and its logo belong to the author ([TRADEMARK](https://github.com/AminMGMT/BackPack/blob/main/TRADEMARK.md)), and using them here does not make this repository official. Saying that this project is "based on" or "compatible with" BackPack is always allowed. As required by the [NOTICE](https://github.com/AminMGMT/BackPack/blob/main/NOTICE), the following line must stay unchanged (in forks as well):
-
-```text
-Based on BackPack by Amin Mohammadi (AminMGMT)
-https://github.com/AminMGMT/BackPack
-```
-
-- **3x-ui** is by **MHSanaei** under GPL-3.0: <https://github.com/MHSanaei/3x-ui>.
-- **rebecca-node**, from the [Rebecca](https://github.com/rebeccapanel/Rebecca) project, AGPL-3.0: <https://github.com/rebeccapanel/rebecca-node>. **Xray-core** by XTLS, MPL-2.0: <https://github.com/XTLS/Xray-core>.
-- **supervisor** and **Alpine Linux** are in the image too, each under its own licence.
-- The rest of BackPack's documentation is in the [main repository](https://github.com/AminMGMT/BackPack); every page there also has a Persian summary.
+This repository does not redistribute these programs; the build downloads them from their official sources. **rebecca-node** is under AGPL-3.0, **Xray-core** under MPL-2.0; **Alpine Linux**, Python and tini have their own licenses.

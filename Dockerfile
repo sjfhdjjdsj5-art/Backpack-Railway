@@ -1,56 +1,17 @@
-FROM ghcr.io/mhsanaei/3x-ui:latest
+# A Rebecca node and nothing else: no panel and no tunnel. The Rebecca panel on another server
+# connects to port 62050 (on Railway through a TCP Proxy).
+FROM alpine:3.24
 
-# The base image brings the Sanaei panel (3x-ui). The Rebecca node is added below, and the
-# variable XRAY_PANEL picks at start which of the two runs.
-
-# Only what runs here: supervisor runs every process, gawk is what the log colouring in
-# fake_journalctl.sh is written for. bash and curl are already in the base image.
-# Everything else this image used to install (git, jq, wget, sqlite, libc6-compat) is gone:
-# BackPack is now a static release binary, not a cloned repository.
-RUN apk add --no-cache supervisor bash curl gawk \
-    && mkdir -p /etc/supervisor/conf.d /etc/supervisor/custom.d /etc/supervisor/panel.d /etc/systemd/system /etc/backpack /var/log \
-    # BackPack calls sudo; there is nobody to elevate to in a container
-    && printf '#!/bin/bash\nexec "$@"\n' > /usr/bin/sudo && chmod +x /usr/bin/sudo \
-    # Unit files for the web panel and the monitor. They run as programs of supervisord.conf;
-    # these files exist because BackPack treats a missing unit as "service not installed".
-    && for s in webui monitor; do \
-         printf '[Service]\nExecStart=/usr/local/bin/backpack --%s\nRestart=always\n' "$s" \
-           > "/etc/systemd/system/backpack-$s.service"; \
-       done
-
-# BackPack: official static release binary, verified against the published SHA256SUMS.
-# It must live at /usr/local/bin/backpack, because the tunnel unit it writes runs
-# "/usr/local/bin/backpack -c /etc/backpack/<name>.toml".
-# Pin a version with: --build-arg BACKPACK_VERSION=v1.8.5  (default: latest)
-ARG BACKPACK_VERSION=latest
-RUN set -eux; \
-    case "$(uname -m)" in \
-      x86_64|amd64)  ARCH=amd64 ;; \
-      aarch64|arm64) ARCH=arm64 ;; \
-      *) echo "unsupported architecture: $(uname -m)"; exit 1 ;; \
-    esac; \
-    if [ "$BACKPACK_VERSION" = "latest" ]; then \
-      BASE="https://github.com/AminMGMT/BackPack/releases/latest/download"; \
-    else \
-      BASE="https://github.com/AminMGMT/BackPack/releases/download/${BACKPACK_VERSION}"; \
-    fi; \
-    ASSET="backpack_linux_${ARCH}.tar.gz"; \
-    cd /tmp; \
-    curl -fsSL -o "$ASSET" "$BASE/$ASSET"; \
-    curl -fsSL -o SHA256SUMS "$BASE/SHA256SUMS"; \
-    grep -E "[[:space:]]\*?${ASSET}\$" SHA256SUMS | sha256sum -c -; \
-    tar -xzf "$ASSET" backpack; \
-    install -m 0755 backpack /usr/local/bin/backpack; \
-    rm -f "$ASSET" SHA256SUMS backpack
-
-# Rebecca node (XRAY_PANEL=rebecca): rebecca-node, which a Rebecca panel on another server
-# manages, and the Xray it runs. Both are pinned, and rebecca.sha256 holds the checksum of every
-# file downloaded here: to move to another version, change it here and put the new checksums in
-# that file.
+# Pinned versions; their checksums are in rebecca.sha256.
 ARG REBECCA_NODE_VERSION=v1.8.0
 ARG REBECCA_XRAY_VERSION=v26.5.9
+
+# python3 runs the start script; tini passes the stop signal on and reaps processes.
+RUN apk add --no-cache ca-certificates python3 tini tzdata
+
 COPY rebecca.sha256 /tmp/rebecca/rebecca.sha256
 RUN set -eux; \
+    apk add --no-cache --virtual .fetch curl unzip; \
     case "$(uname -m)" in \
       x86_64|amd64)  ARCH=amd64; XRAY_ASSET=Xray-linux-64.zip ;; \
       aarch64|arm64) ARCH=arm64; XRAY_ASSET=Xray-linux-arm64-v8a.zip ;; \
@@ -64,35 +25,22 @@ RUN set -eux; \
       line=$(grep -E "[[:space:]]${asset}\$" rebecca.sha256) || { echo "rebecca.sha256 has no checksum for ${asset}"; exit 1; }; \
       echo "$line" | sha256sum -c -; \
     done; \
-    mkdir -p /opt/rebecca/node /opt/rebecca/xray; \
+    mkdir -p /opt/rebecca/node /opt/rebecca/xray /var/lib/rebecca-node; \
     install -m 0755 "$NODE_ASSET" /opt/rebecca/node/rebecca-node; \
     echo "${REBECCA_NODE_VERSION#v}" > /opt/rebecca/node/VERSION; \
     unzip -q "$XRAY_ASSET" xray geoip.dat geosite.dat -d /opt/rebecca/xray; \
     chmod 0755 /opt/rebecca/xray/xray; \
-    # The node's data goes into the volume that already keeps 3x-ui's database
-    ln -s /etc/x-ui/rebecca-node /var/lib/rebecca-node; \
+    cd /; rm -rf /tmp/rebecca; \
+    apk del .fetch; \
     # Fail the build, not the deploy, if something here cannot run on this image
     /opt/rebecca/xray/xray version; \
-    python3 -c 'import re, ssl'; \
-    cd /; rm -rf /tmp/rebecca
+    python3 -c 'import re, ssl'
 
-COPY fake_systemctl.sh /usr/bin/systemctl
-COPY fake_journalctl.sh /usr/bin/journalctl
-COPY apply-link.sh /usr/local/bin/apply-link.sh
-COPY conn-test.sh /usr/local/bin/conn-test.sh
-COPY panel-config.sh /usr/local/bin/panel-config.sh
 COPY rebecca-node.py /usr/local/bin/rebecca-node.py
-COPY panel-sanaei.conf panel-rebecca.conf /usr/local/share/backpack-railway/
-COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-COPY entrypoint.sh /entrypoint.sh
+RUN chmod 0755 /usr/local/bin/rebecca-node.py
 
-# fake_systemctl.sh calls a bare `supervisorctl`, which only finds its socket through a
-# config in one of its default locations - point /etc/supervisord.conf at ours.
-RUN chmod +x /usr/bin/systemctl /usr/bin/journalctl /usr/local/bin/apply-link.sh /usr/local/bin/conn-test.sh \
-             /usr/local/bin/panel-config.sh /usr/local/bin/rebecca-node.py /entrypoint.sh \
-    && ln -sf /etc/supervisor/conf.d/supervisord.conf /etc/supervisord.conf
+# The panel connects here. The inbounds' ports come from the panel.
+EXPOSE 62050
 
-# Ports for the platform: 2053 = 3x-ui panel (not used by the Rebecca node), 7777 = BackPack web panel
-EXPOSE 2053 7777
-
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["/usr/local/bin/rebecca-node.py"]
