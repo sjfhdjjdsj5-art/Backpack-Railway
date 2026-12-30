@@ -29,17 +29,17 @@ stop_clients() { pkill -f mdclient; pkill -f dnstt-client; sleep 2; }
 
 echo "== 1. local container"
 docker build -q -t dnst . >/dev/null || { bad "image build"; exit 1; }
-start() { docker rm -f d >/dev/null 2>&1; docker run -d --name d --cap-add NET_ADMIN -v ddata:/data -e SLIPGATE_DOMAIN=example.com -e SLIPGATE_LISTEN=0.0.0.0:53 "$@" dnst >/dev/null; sleep 45; }
+start() { docker rm -f dtest >/dev/null 2>&1; docker run -d --name dtest --cap-add NET_ADMIN -v ddata:/data -e SLIPGATE_DOMAIN=example.com -e SLIPGATE_LISTEN=0.0.0.0:53 "$@" dnst >/dev/null || { bad "docker run"; exit 1; }; sleep 45; }
 start
-ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' d)
-docker logs d 2>&1 | grep -E 'firewall|ERROR|MasterDnsVPN client|DNS record|a process' | sed -E 's/key [0-9a-f]{32}/key <key>/'
-[ "$(docker inspect -f '{{.State.Running}}' d)" = true ] && ok "container runs" || { bad "container stopped"; docker logs d 2>&1 | grep -v slipnet | tail -30; exit 1; }
-docker exec d masterdns-info >"$W/c.toml"
-PUB=$(docker exec d cat /data/server.pub | tr -d '[:space:]'); PASS=$(docker exec d cat /data/password)
+ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dtest)
+docker logs dtest 2>&1 | grep -E 'firewall|ERROR|MasterDnsVPN client|DNS record|a process' | sed -E 's/key [0-9a-f]{32}/key <key>/'
+[ "$(docker inspect -f '{{.State.Running}}' dtest)" = true ] && ok "container runs" || { bad "container stopped"; docker logs dtest 2>&1 | grep -v slipnet | tail -30; exit 1; }
+docker exec dtest masterdns-info >"$W/c.toml"
+PUB=$(docker exec dtest cat /data/server.pub | tr -d '[:space:]'); PASS=$(docker exec dtest cat /data/password)
 tunnels "$ip" "$W/c.toml" "$PUB" "$PASS" local
 echo "private-network secret" > "$W/secret"; (cd "$W" && python3 -m http.server 8099 --bind 0.0.0.0 >/dev/null 2>&1 &); sleep 2
 GW=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
-docker exec d bash -c "exec 3<>/dev/tcp/$GW/8099" 2>/dev/null && ok "control: root reaches the private address" || bad "control"
+docker exec dtest bash -c "exec 3<>/dev/tcp/$GW/8099" 2>/dev/null && ok "control: root reaches the private address" || bad "control"
 for p in socks5h://127.0.0.1:18000 "socks5h://user1:$PASS@127.0.0.1:7000"; do
     body=$(curl -s -m 20 --noproxy '' --proxy "$p" "http://$GW:8099/secret")
     [ "$body" != "private-network secret" ] && ok "private address blocked via ${p##*@}" || bad "private address reachable via ${p##*@}"
@@ -48,12 +48,12 @@ for p in socks5h://127.0.0.1:18000 "socks5h://user1:$PASS@127.0.0.1:7000"; do
     [ "$body" != "private-network secret" ] && ok "private name blocked via ${p##*@}" || bad "private name reachable via ${p##*@}"
 done
 stop_clients
-before=$(docker exec d cat /data/masterdns/encrypt_key.txt)
+before=$(docker exec dtest cat /data/masterdns/encrypt_key.txt)
 start
-[ "$(docker exec d cat /data/masterdns/encrypt_key.txt)" = "$before" ] && [ "$(docker exec d cat /data/password)" = "$PASS" ] && ok "key and password kept" || bad "keys changed"
+[ "$(docker exec dtest cat /data/masterdns/encrypt_key.txt)" = "$before" ] && [ "$(docker exec dtest cat /data/password)" = "$PASS" ] && ok "key and password kept" || bad "keys changed"
 start -e MASTERDNS=no
-[ "$(docker inspect -f '{{.State.Running}}' d)" = true ] && ! docker top d | grep -q masterdnsvpn && ok "MASTERDNS=no leaves it off" || bad "MASTERDNS=no"
-docker rm -f d >/dev/null
+[ "$(docker inspect -f '{{.State.Running}}' dtest)" = true ] && ! docker top dtest | grep -q masterdnsvpn && ok "MASTERDNS=no leaves it off" || bad "MASTERDNS=no"
+docker rm -f dtest >/dev/null
 
 echo "== 2. throwaway Fly app"
 export FLY_APP_NAME=$APP SLIPGATE_DOMAIN=example.com
