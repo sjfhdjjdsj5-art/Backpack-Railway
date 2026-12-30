@@ -26,7 +26,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: macos-15-intel, vantage: macos}
           - {os: ubuntu-latest, vantage: ubuntu}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30

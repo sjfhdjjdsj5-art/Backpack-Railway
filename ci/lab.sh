@@ -31,8 +31,11 @@ stop_clients() { pkill -f mdclient; pkill -f dnstt-client; sleep 2; }
 ip=$(flyctl ips list -a "$APP" --json | jq -r '.[] | with_entries(.key |= ascii_downcase) | select(.type=="v4") | .address' | head -1)
 rsh() { flyctl ssh console -a "$APP" -C "$1" 2>/dev/null | tr -d '\r'; }
 rsh masterdns-info | sed -n '/^[A-Z#]/p' >"$W/c.toml"
+sed -i -E "s/^MAX_DOWNLOAD_MTU *=.*/MAX_DOWNLOAD_MTU = 220/; s/^MIN_DOWNLOAD_MTU *=.*/MIN_DOWNLOAD_MTU = 100/" "$W/c.toml"
+grep -q "^MAX_DOWNLOAD_MTU" "$W/c.toml" || printf "MIN_DOWNLOAD_MTU = 100\nMAX_DOWNLOAD_MTU = 220\n" >>"$W/c.toml"
+grep MTU "$W/c.toml" | grep DOWNLOAD
 KEY=$(grep '^ENCRYPTION_KEY = ' "$W/c.toml" | cut -d'"' -f2); echo "::add-mask::$KEY"
 pub=$(rsh "cat /data/server.pub" | grep -oE '^[0-9a-f]{64}' | head -1)
 echo "client network: $(curl -s -m 10 https://ipinfo.io/org)"
-for n in 1 2 3 4 5; do tunnels "$ip" "$W/c.toml" "$pub" "$SLIPGATE_PASSWORD" "$VANTAGE #$n"; stop_clients; done
+for n in 1 2 3 4 5 6; do tunnels "$ip" "$W/c.toml" "$pub" "$SLIPGATE_PASSWORD" "$VANTAGE #$n"; stop_clients; done
 echo "== result: $VANTAGE $FAILS failures"
