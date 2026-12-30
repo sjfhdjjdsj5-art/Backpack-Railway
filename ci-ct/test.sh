@@ -48,9 +48,17 @@ iran
 docker exec -d iran sh -c "ctunnel conntest-server $IRAN >/tmp/ct.log 2>&1"; sleep 6
 t=$(docker exec iran cat /tmp/ct.log | grep -o "ctunnel-test://[^']*" | head -1)
 if [ -n "$t" ]; then
-    app -e CTUNNEL_TEST_LINK="$t"; sleep 240
-    docker logs app 2>&1 | grep -F '[ctunnel-test]' | tail -30
-    docker logs app 2>&1 | grep -F '[ctunnel-test]' | grep -qiE 'recommend|best|verdict' && ok "connection test finished" || bad "connection test"
+    app -e CTUNNEL_TEST_LINK="$t"
+    for i in $(seq 56); do
+        st=$(docker exec app supervisorctl status ctunnel-test)
+        case "$st" in *EXITED*) break ;; esac
+        sleep 10
+    done
+    echo "state after $((i*10))s: $st"
+    out=$(docker logs app 2>&1 | grep -F '[ctunnel-test]' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g')
+    echo "$out" | tail -45
+    echo "-- iran side"; docker exec iran tail -c 1500 /tmp/ct.log
+    grep -qiE 'recommend|best' <<<"$out" && ok "connection test finished" || bad "connection test"
 else bad "no test link: $(docker exec iran tail -5 /tmp/ct.log)"; fi
 
 echo "== refused methods and no link"
@@ -59,11 +67,11 @@ link=$(docker exec -e DIRECT=1 iran mklink gre $IRAN $APP 2>"$W/mk.err" | tail -
 case "$link" in
     ctunnel://*) app -e CTUNNEL_LINK="$link"
         docker logs app 2>&1 | grep -F '[ctunnel]' | tail -5
-        docker exec app supervisorctl status | grep -q '^ctunnel-engine' && bad "a kernel method was started" || ok "kernel method refused" ;;
+        st=$(docker exec app supervisorctl status); grep -q '^ctunnel-engine' <<<"$st" && bad "a kernel method was started" || ok "kernel method refused" ;;
     *) bad "no gre link: $(tail -3 "$W/mk.err")" ;;
 esac
 app
 docker logs app 2>&1 | grep -q 'CTUNNEL_LINK is not set' && ok "off without CTUNNEL_LINK" || bad "off state"
-docker exec app supervisorctl status | grep -q '^backpack-monitor .*RUNNING' && ok "BackPack programs still run" || bad "backpack"
+st=$(docker exec app supervisorctl status); grep -q '^backpack-monitor .*RUNNING' <<<"$st" && ok "BackPack programs still run" || bad "backpack"
 echo "== result: $FAILS failures"
 exit $((FAILS > 0))
