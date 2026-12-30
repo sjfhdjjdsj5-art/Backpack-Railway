@@ -22,9 +22,12 @@ if [ -n "$MD_ON" ]; then
         -e 's|^UDP_PORT = .*|UDP_PORT = 5320|' -e "s|^DATA_ENCRYPTION_METHOD = .*|DATA_ENCRYPTION_METHOD = $MD_METHOD|" \
         -e "s|^ENCRYPTION_KEY_FILE = .*|ENCRYPTION_KEY_FILE = \"$MD_DIR/encrypt_key.txt\"|" \
         /usr/local/share/dns-tunnels/masterdns-server.toml > "$MD_DIR/server_config.toml"
-    # MASTERDNS_CONFIG: the user's own server settings, "KEY = value", one per line or separated by ";"
+    # MASTERDNS_CONFIG: the user's own server settings: a whole server_config.toml, or single
+    # "KEY = value" lines (on one line: separated by ";"). What the project manages is kept.
     MD_EXTRA=${MASTERDNS_CONFIG:-}
     [ "$MD_EXTRA" != none ] || MD_EXTRA=""
+    MD_EXTRA=${MD_EXTRA//$'\r'/}
+    [[ $MD_EXTRA == *$'\n'* ]] || MD_EXTRA=${MD_EXTRA//;/$'\n'}
     while IFS= read -r line; do
         line=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' <<<"$line")
         [[ -n $line && $line != \#* ]] || continue
@@ -32,14 +35,14 @@ if [ -n "$MD_ON" ]; then
         k=${BASH_REMATCH[1]} v=${BASH_REMATCH[2]}
         case $k in
             DOMAIN|UDP_HOST|UDP_PORT|ENCRYPTION_KEY_FILE|DATA_ENCRYPTION_METHOD)
-                die "MASTERDNS_CONFIG: $k is set by the project." ;;
+                say "MasterDnsVPN: $k is set by the project, your value is not used."; continue ;;
         esac
-        grep -q "^$k = " "$MD_DIR/server_config.toml" || die "MASTERDNS_CONFIG: there is no setting named $k."
+        grep -q "^$k = " "$MD_DIR/server_config.toml" || { say "WARNING: MasterDnsVPN has no setting named $k, ignored."; continue; }
         k=$k v=$v awk 'index($0, ENVIRON["k"] " = ") == 1 { $0 = ENVIRON["k"] " = " ENVIRON["v"] } { print }' \
             "$MD_DIR/server_config.toml" > "$MD_DIR/server_config.tmp"
         mv "$MD_DIR/server_config.tmp" "$MD_DIR/server_config.toml"
         say "MasterDnsVPN setting changed: $k"
-    done <<<"${MD_EXTRA//;/$'\n'}"
+    done <<<"$MD_EXTRA"
     sed -e "s|^DOMAINS = .*|DOMAINS = [\"$MD_DOMAIN\"]|" -e "s|^DATA_ENCRYPTION_METHOD = .*|DATA_ENCRYPTION_METHOD = $MD_METHOD|" \
         -e "s|^ENCRYPTION_KEY = .*|ENCRYPTION_KEY = \"$MD_KEY\"|" \
         /usr/local/share/dns-tunnels/masterdns-client.toml > "$MD_DIR/client_config.toml"

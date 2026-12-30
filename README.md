@@ -44,7 +44,7 @@ Both are printed in the logs (they contain passwords; keep them private). To sho
 | `MASTERDNS_ENCRYPTION` | `2` | 2 ChaCha20; 3, 4, 5 AES-GCM |
 | `MASTERDNS_CONFIG` | none | Server settings, see below |
 
-`MASTERDNS_CONFIG` changes any setting of the MasterDnsVPN server config, one `KEY = value` per line (or separated by `;`), e.g. `LOG_LEVEL = "DEBUG"`. Add it as an Actions **variable** and deploy again. To go back to the defaults, set it to `none` and deploy. The domain, port, key file and encryption method cannot be set here. A wrong value can keep the app from starting; the logs say why.
+`MASTERDNS_CONFIG` takes your own `server_config.toml` (paste the whole file), or only the settings you want to change, e.g. `LOG_LEVEL = "DEBUG"`. Add it as an Actions **variable** and deploy again. To go back to the defaults, set it to `none` and deploy. The domain, listen address, key file and encryption method stay as the project sets them; unknown names are ignored with a warning. A wrong value can keep the app from starting; the logs say why.
 
 Tunnel users cannot reach the machine itself or private networks (Fly's 6PN included).
 
