@@ -53,8 +53,22 @@ start
 [ "$(docker exec dtest cat /data/masterdns/encrypt_key.txt)" = "$before" ] && [ "$(docker exec dtest cat /data/password)" = "$PASS" ] && ok "key and password kept" || bad "keys changed"
 start -e MASTERDNS=no
 [ "$(docker inspect -f '{{.State.Running}}' dtest)" = true ] && ! docker top dtest | grep -q masterdnsvpn && ok "MASTERDNS=no leaves it off" || bad "MASTERDNS=no"
+start -e 'MASTERDNS_CONFIG=LOG_LEVEL = "DEBUG"; MAX_PACKETS_PER_BATCH = 7
+SOCKS5_PASS = "a&b|c"'
+c=$(docker exec dtest cat /data/masterdns/server_config.toml)
+grep -qx 'LOG_LEVEL = "DEBUG"' <<<"$c" && grep -qx 'MAX_PACKETS_PER_BATCH = 7' <<<"$c" && grep -qxF 'SOCKS5_PASS = "a&b|c"' <<<"$c" && ok "MASTERDNS_CONFIG applied" || bad "MASTERDNS_CONFIG"
+[ "$(docker inspect -f '{{.State.Running}}' dtest)" = true ] && ok "runs with custom settings" || bad "stopped with custom settings"
+docker logs dtest 2>&1 | grep -q 'a&b|c' && bad "value in log" || ok "values not logged"
+docker exec dtest masterdns-info >"$W/c.toml"
+tunnels "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dtest)" "$W/c.toml" "$PUB" "$PASS" custom-config
+stop_clients
+for v in 'UDP_PORT = 53' 'NO_SUCH_KEY = 1' 'garbage'; do
+    start -e "MASTERDNS_CONFIG=$v"
+    [ "$(docker inspect -f '{{.State.Running}}' dtest)" = false ] && docker logs dtest 2>&1 | grep -q 'ERROR: MASTERDNS_CONFIG' && ok "refused: $v" || bad "accepted: $v"
+done
 docker rm -f dtest >/dev/null
 
+echo "== result: $FAILS failures"; exit $((FAILS > 0))
 echo "== 2. throwaway Fly app"
 export FLY_APP_NAME=$APP SLIPGATE_DOMAIN=example.com
 SLIPGATE_PASSWORD=$(openssl rand -hex 12); echo "::add-mask::$SLIPGATE_PASSWORD"; export SLIPGATE_PASSWORD
