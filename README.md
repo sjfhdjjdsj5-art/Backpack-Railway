@@ -43,6 +43,8 @@ Both are printed in the logs (they contain passwords; keep them private). To sho
 | `MASTERDNS_DOMAIN` | `m.<domain>` | MasterDnsVPN subdomain |
 | `MASTERDNS_ENCRYPTION` | `2` | 2 ChaCha20; 3, 4, 5 AES-GCM |
 | `MASTERDNS_CONFIG` | none | Server settings, see below |
+| `SLIPGATE_DNS_MTU` | `512` | Largest answer of dnstt and vaydns (512-1232) |
+| `MASTERDNS_DOWNLOAD_MTU` | `220` | MasterDnsVPN download size, written into the client config (100-4000) |
 
 `MASTERDNS_CONFIG` takes your own `server_config.toml` (paste the whole file), or only the settings you want to change, e.g. `LOG_LEVEL = "DEBUG"`. Add it as an Actions **variable** and deploy again. To go back to the defaults, set it to `none` and deploy. The domain, listen address, key file and encryption method stay as the project sets them; unknown names are ignored with a warning. A wrong value can keep the app from starting; the logs say why.
 
@@ -50,7 +52,7 @@ Tunnel users cannot reach the machine itself or private networks (Fly's 6PN incl
 
 ## What was tested
 
-In a local container: MasterDnsVPN and dnstt carried traffic, private addresses were blocked, and keys survived a restart. On a live Fly app (queried by IP) both deployed and carried traffic, **but not reliably**: some attempts failed, dnstt more often than MasterDnsVPN; the cause is not known yet. **Not yet tested:** a real domain, networks inside Iran, and the other SlipGate transports in this image.
+In a local container: MasterDnsVPN and dnstt carried traffic, private addresses were blocked, and keys survived a restart. On a live Fly app (queried by IP), large DNS answers were often lost on the way back; with the small default sizes above, 12 of 12 MasterDnsVPN and dnstt transfers passed (small files, so speed was not measured; other transports, slipstream included, not tested). **Not yet tested:** a real domain, networks inside Iran, and the other SlipGate transports in this image.
 
 ## Files
 

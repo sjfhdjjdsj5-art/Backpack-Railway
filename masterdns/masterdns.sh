@@ -46,6 +46,11 @@ if [ -n "$MD_ON" ]; then
     sed -e "s|^DOMAINS = .*|DOMAINS = [\"$MD_DOMAIN\"]|" -e "s|^DATA_ENCRYPTION_METHOD = .*|DATA_ENCRYPTION_METHOD = $MD_METHOD|" \
         -e "s|^ENCRYPTION_KEY = .*|ENCRYPTION_KEY = \"$MD_KEY\"|" \
         /usr/local/share/dns-tunnels/masterdns-client.toml > "$MD_DIR/client_config.toml"
+    # the client decides how large the answers are; see DNS_MTU in entrypoint.sh
+    MD_MTU=${MASTERDNS_DOWNLOAD_MTU:-220}
+    [[ $MD_MTU =~ ^[0-9]+$ ]] && (( MD_MTU >= 100 && MD_MTU <= 4000 )) || die "MASTERDNS_DOWNLOAD_MTU must be 100 to 4000."
+    sed -i -E "s/^MIN_DOWNLOAD_MTU *=.*/MIN_DOWNLOAD_MTU = 100/; s/^MAX_DOWNLOAD_MTU *=.*/MAX_DOWNLOAD_MTU = $MD_MTU/" "$MD_DIR/client_config.toml"
+    grep -qx "MAX_DOWNLOAD_MTU = $MD_MTU" "$MD_DIR/client_config.toml" || die "MasterDnsVPN client config has no MAX_DOWNLOAD_MTU line."
     chgrp -R sgrun "$MD_DIR" && chmod 750 "$MD_DIR" && chmod 640 "$MD_DIR"/*
     # Only the router reads this entry: added after the SlipNet links, which know nothing of it.
     entry="{\"tag\": \"masterdns\", \"transport\": \"dnstt\", \"backend\": \"socks\", \"domain\": \"$MD_DOMAIN\", \"port\": 5320, \"enabled\": true, \"dnstt\": {\"public_key\": \"\"}}"

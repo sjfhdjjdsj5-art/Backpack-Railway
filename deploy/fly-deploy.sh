@@ -20,7 +20,7 @@ grep -qw dns_data <<<"$("$FLY" volumes list --app "$APP" 2>/dev/null || true)" \
     || "$FLY" volumes create dns_data --region "$REGION" --size 1 --yes --app "$APP"
 secrets=()
 for n in SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN \
-         MASTERDNS MASTERDNS_DOMAIN MASTERDNS_ENCRYPTION MASTERDNS_CONFIG; do
+         MASTERDNS MASTERDNS_DOMAIN MASTERDNS_ENCRYPTION MASTERDNS_CONFIG SLIPGATE_DNS_MTU MASTERDNS_DOWNLOAD_MTU; do
     [ -z "${!n:-}" ] || secrets+=("$n=${!n}")
 done
 [ ${#secrets[@]} -eq 0 ] || "$FLY" secrets set --stage --app "$APP" "${secrets[@]}" >/dev/null
