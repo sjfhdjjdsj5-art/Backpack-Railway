@@ -3,7 +3,7 @@
 #   FLY_APP_NAME (required)   FLY_REGION (fra)   FLY_ORG (personal)
 #   SLIPGATE_DOMAIN           your domain (the first time; the app keeps it)
 #   SLIPGATE_USER, SLIPGATE_PASSWORD, SLIPGATE_DISABLE, SLIPGATE_NAIVE_DOMAIN,
-#   MASTERDNS, MASTERDNS_DOMAIN, MASTERDNS_ENCRYPTION   optional, kept by the app
+#   MASTERDNS, MASTERDNS_DOMAIN, MASTERDNS_ENCRYPTION, MASTERDNS_CONFIG   optional, kept by the app
 set -euo pipefail
 die() { echo "ERROR: $*" >&2; exit 1; }
 cd "$(dirname "$0")"
@@ -20,12 +20,13 @@ grep -qw dns_data <<<"$("$FLY" volumes list --app "$APP" 2>/dev/null || true)" \
     || "$FLY" volumes create dns_data --region "$REGION" --size 1 --yes --app "$APP"
 secrets=()
 for n in SLIPGATE_DOMAIN SLIPGATE_USER SLIPGATE_PASSWORD SLIPGATE_DISABLE SLIPGATE_NAIVE_DOMAIN \
-         MASTERDNS MASTERDNS_DOMAIN MASTERDNS_ENCRYPTION; do
+         MASTERDNS MASTERDNS_DOMAIN MASTERDNS_ENCRYPTION MASTERDNS_CONFIG; do
     [ -z "${!n:-}" ] || secrets+=("$n=${!n}")
 done
 [ ${#secrets[@]} -eq 0 ] || "$FLY" secrets set --stage --app "$APP" "${secrets[@]}" >/dev/null
 ips=$("$FLY" ips list --app "$APP" --json)
-grep -q '"v4"' <<<"$ips" || "$FLY" ips allocate-v4 --app "$APP" --yes   # billed monthly; UDP needs it
+grep -q '"v4"' <<<"$ips" || "$FLY" ips allocate-v4 --app "$APP" --yes \
+    || die "no dedicated IPv4 (billed monthly, UDP needs it). Fly's free plan has none: change the plan, then run this again."
 "$FLY" deploy --app "$APP" --remote-only --ha=false --primary-region "$REGION"
 echo
 echo "Done. DNS records and client settings are in the logs:  fly logs -a $APP"

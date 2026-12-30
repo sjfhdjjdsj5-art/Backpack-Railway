@@ -48,3 +48,4 @@ jobs:
           MASTERDNS: ${{ inputs.masterdns != 'default' && inputs.masterdns || vars.MASTERDNS }}
           MASTERDNS_DOMAIN: ${{ vars.MASTERDNS_DOMAIN }}
           MASTERDNS_ENCRYPTION: ${{ vars.MASTERDNS_ENCRYPTION }}
+          MASTERDNS_CONFIG: ${{ vars.MASTERDNS_CONFIG }}

@@ -8,6 +8,7 @@
 #   MASTERDNS             yes (default) or no
 #   MASTERDNS_DOMAIN      optional (default: m.<domain>)
 #   MASTERDNS_ENCRYPTION  optional: 2 ChaCha20 (default), 3, 4, 5 AES-GCM
+#   MASTERDNS_CONFIG      optional server settings, "KEY = value", one per line or separated by ";"
 set -euo pipefail
 # Keep the tunnel users away from this machine and from private networks (Fly 6PN included).
 /usr/local/share/dns-tunnels/firewall.sh
