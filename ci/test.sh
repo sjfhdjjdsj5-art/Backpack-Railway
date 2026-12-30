@@ -53,7 +53,8 @@ start
 [ "$(docker exec dtest cat /data/masterdns/encrypt_key.txt)" = "$before" ] && [ "$(docker exec dtest cat /data/password)" = "$PASS" ] && ok "key and password kept" || bad "keys changed"
 start -e MASTERDNS=no
 [ "$(docker inspect -f '{{.State.Running}}' dtest)" = true ] && ! docker top dtest | grep -q masterdnsvpn && ok "MASTERDNS=no leaves it off" || bad "MASTERDNS=no"
-start -e 'MASTERDNS_CONFIG=LOG_LEVEL = "DEBUG"; MAX_PACKETS_PER_BATCH = 7
+start -e 'MASTERDNS_CONFIG=LOG_LEVEL = "DEBUG"
+MAX_PACKETS_PER_BATCH = 7
 SOCKS5_PASS = "a&b|c"'
 c=$(docker exec dtest cat /data/masterdns/server_config.toml)
 grep -qx 'LOG_LEVEL = "DEBUG"' <<<"$c" && grep -qx 'MAX_PACKETS_PER_BATCH = 7' <<<"$c" && grep -qxF 'SOCKS5_PASS = "a&b|c"' <<<"$c" && ok "MASTERDNS_CONFIG applied" || bad "MASTERDNS_CONFIG"
@@ -71,7 +72,7 @@ c=$(docker exec dtest cat /data/masterdns/server_config.toml)
 [ "$(docker inspect -f '{{.State.Running}}' dtest)" = true ] && ok "runs with a whole config file" || { bad "whole file: stopped"; docker logs dtest 2>&1 | tail -15; }
 grep -qx 'LOG_LEVEL = "DEBUG"' <<<"$c" && grep -qx 'MAX_PACKETS_PER_BATCH = 7' <<<"$c" && ok "user values used" || bad "user values"
 grep -qx 'UDP_PORT = 5320' <<<"$c" && grep -qx 'DOMAIN = \["m.example.com"\]' <<<"$c" && grep -qx 'DATA_ENCRYPTION_METHOD = 2' <<<"$c" && ok "project values kept" || bad "project values"
-docker logs dtest 2>&1 | grep -q 'no setting named NO_SUCH_KEY' && ok "unknown name warned" || bad "no warning"
+logs=$(docker logs dtest 2>&1); grep -q 'no setting named NO_SUCH_KEY' <<<"$logs" && ok "unknown name warned" || bad "no warning"
 docker exec dtest masterdns-info >"$W/c.toml"
 tunnels "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dtest)" "$W/c.toml" "$PUB" "$PASS" whole-file
 stop_clients
