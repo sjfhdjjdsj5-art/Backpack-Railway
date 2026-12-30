@@ -5,29 +5,11 @@ on:
 permissions:
   contents: read
 jobs:
-  udp:
+  lab:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-      FLY_ORG: ${{ vars.FLY_ORG }}
-      APP: udp-test-${{ github.run_id }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-      - run: |
-          cd udp
-          flyctl apps create "$APP" --org "${FLY_ORG:-personal}"
-          flyctl ips allocate-v4 -a "$APP" --yes
-          flyctl deploy -a "$APP" --ha=false
-          sleep 30
-          ip=$(flyctl ips list -a "$APP" --json | jq -r '.[] | with_entries(.key |= ascii_downcase) | select(.type=="v4") | .address' | head -1)
-          python3 -u client.py "$ip"
-          echo "== second pass"; sleep 60
-          python3 -u client.py "$ip"
-      - name: Destroy the throwaway app
-        if: always()
-        run: |
-          flyctl apps destroy "$APP" --yes || true
-          if flyctl status -a "$APP" >/dev/null 2>&1; then echo "APP STILL EXISTS"; exit 1; fi
-          echo "throwaway app is gone"
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.25", cache: false}
+      - run: sudo modprobe sch_netem || true; bash ci/lab.sh
