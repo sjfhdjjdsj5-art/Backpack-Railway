@@ -4,3 +4,8 @@ primary_region = "fra"
   internal_port = 53
   [[services.ports]]
     port = 53
+[[services]]
+  protocol = "udp"
+  internal_port = 5353
+  [[services.ports]]
+    port = 5353
