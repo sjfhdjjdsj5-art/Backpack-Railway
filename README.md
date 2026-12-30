@@ -50,7 +50,7 @@ Tunnel users cannot reach the machine itself or private networks (Fly's 6PN incl
 
 ## What was tested
 
-In a local container: MasterDnsVPN and dnstt carried traffic, private addresses were blocked, and keys survived a restart. **Not yet tested:** a live Fly deploy, a real domain, networks inside Iran, and the other SlipGate transports in this image.
+In a local container: MasterDnsVPN and dnstt carried traffic, private addresses were blocked, and keys survived a restart. On a live Fly app (queried by IP) both deployed and carried traffic, **but not reliably**: some attempts failed, dnstt more often than MasterDnsVPN; the cause is not known yet. **Not yet tested:** a real domain, networks inside Iran, and the other SlipGate transports in this image.
 
 ## Files
 
