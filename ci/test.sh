@@ -80,11 +80,10 @@ start -e MASTERDNS_CONFIG=garbage
 [ "$(docker inspect -f '{{.State.Running}}' dtest)" = false ] && ok "garbage refused" || bad "garbage accepted"
 docker rm -f dtest >/dev/null
 
-echo "== result: $FAILS failures"; exit $((FAILS > 0))
 echo "== 2. throwaway Fly app"
 export FLY_APP_NAME=$APP SLIPGATE_DOMAIN=example.com
 SLIPGATE_PASSWORD=$(openssl rand -hex 12); echo "::add-mask::$SLIPGATE_PASSWORD"; export SLIPGATE_PASSWORD
-if bash fly-deploy.sh >"$W/deploy.log" 2>&1; then ok "deploy"; else bad "deploy"; tail -30 "$W/deploy.log"; echo "== result: $FAILS failures"; exit 1; fi
+if bash deploy/fly-deploy.sh >"$W/deploy.log" 2>&1; then ok "deploy"; else bad "deploy"; tail -30 "$W/deploy.log"; echo "== result: $FAILS failures"; exit 1; fi
 sleep 45
 ip=$(flyctl ips list -a "$APP" --json | jq -r '.[] | with_entries(.key |= ascii_downcase) | select(.type=="v4") | .address' | head -1)
 rsh() { flyctl ssh console -a "$APP" -C "$1" 2>/dev/null | tr -d '\r'; }
@@ -95,5 +94,12 @@ flyctl logs -a "$APP" --no-tail 2>/dev/null | grep -E 'firewall|ERROR|a process'
 tunnels "$ip" "$W/c.toml" "$PUB" "$SLIPGATE_PASSWORD" Fly
 stop_clients
 [ "$(flyctl machines list -a "$APP" --json | jq length)" = 1 ] && ok "one machine" || bad "machine count"
+echo "== 3. redeploy with MASTERDNS_CONFIG"
+MASTERDNS_CONFIG='LOG_LEVEL = "DEBUG"' bash deploy/fly-deploy.sh >"$W/deploy2.log" 2>&1 && ok "redeploy" || { bad "redeploy"; tail -20 "$W/deploy2.log"; }
+sleep 60
+[ "$(rsh "cat /data/masterdns/server_config.toml" | grep -cx 'LOG_LEVEL = "DEBUG"')" = 1 ] && ok "Fly: MASTERDNS_CONFIG applied" || bad "Fly: MASTERDNS_CONFIG"
+[ "$(rsh "cat /data/server.pub" | grep -oE '^[0-9a-f]{64}' | head -1)" = "$PUB" ] && ok "Fly: keys kept" || bad "Fly: keys changed"
+tunnels "$ip" "$W/c.toml" "$PUB" "$SLIPGATE_PASSWORD" Fly-after-redeploy
+stop_clients
 echo "== result: $FAILS failures"
 exit $((FAILS > 0))
