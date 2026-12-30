@@ -18,7 +18,7 @@ Railway is not supported: it has no public UDP.
 2. Actions → **Deploy to Fly.io** → Run workflow. Give `app_name` and `domain` (the first time).
 3. Open the app's logs. They list the DNS records to create (`A` and `NS`).
 
-From a terminal: `FLY_APP_NAME=my-app SLIPGATE_DOMAIN=example.org bash fly-deploy.sh`
+From a terminal: `FLY_APP_NAME=my-app SLIPGATE_DOMAIN=example.org bash deploy/fly-deploy.sh`
 
 ## Client settings
 
@@ -51,6 +51,16 @@ Tunnel users cannot reach the machine itself or private networks (Fly's 6PN incl
 ## What was tested
 
 In a local container: MasterDnsVPN and dnstt carried traffic, private addresses were blocked, and keys survived a restart. **Not yet tested:** a live Fly deploy, a real domain, networks inside Iran, and the other SlipGate transports in this image.
+
+## Files
+
+| Path | What it is |
+|---|---|
+| `app/` | Container start and firewall |
+| `slipgate/` | `slipgate-links` |
+| `masterdns/` | MasterDnsVPN setup and `masterdns-info` |
+| `deploy/` | Fly.io deploy script |
+| `Dockerfile`, `fly.toml` | Image and Fly settings |
 
 ## Credits
 

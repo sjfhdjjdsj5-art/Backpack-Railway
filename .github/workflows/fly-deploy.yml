@@ -34,7 +34,7 @@ jobs:
         run: |
           value=$(jq -r '.inputs.password // ""' "$GITHUB_EVENT_PATH")
           [ -z "$value" ] || echo "::add-mask::$value"
-      - run: bash fly-deploy.sh
+      - run: bash deploy/fly-deploy.sh
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           FLY_APP_NAME: ${{ inputs.app_name || vars.FLY_APP_NAME }}

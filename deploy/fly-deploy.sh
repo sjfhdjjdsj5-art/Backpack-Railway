@@ -6,7 +6,7 @@
 #   MASTERDNS, MASTERDNS_DOMAIN, MASTERDNS_ENCRYPTION, MASTERDNS_CONFIG   optional, kept by the app
 set -euo pipefail
 die() { echo "ERROR: $*" >&2; exit 1; }
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 FLY=$(command -v flyctl || command -v fly) || die "flyctl is not installed"
 APP=${FLY_APP_NAME:-}
 [[ $APP =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "FLY_APP_NAME: lowercase letters, digits and dashes."

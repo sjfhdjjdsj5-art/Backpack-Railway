@@ -40,10 +40,10 @@ RUN apt-get update \
 COPY --from=masterdns /masterdnsvpn-server /usr/local/bin/masterdnsvpn-server
 COPY --from=masterdns /src/server_config.toml.simple /usr/local/share/dns-tunnels/masterdns-server.toml
 COPY --from=masterdns /src/client_config.toml.simple /usr/local/share/dns-tunnels/masterdns-client.toml
-COPY --chmod=0755 firewall.sh /usr/local/share/dns-tunnels/firewall.sh
-COPY masterdns.sh /usr/local/share/dns-tunnels/masterdns.sh
-COPY --chmod=0755 entrypoint.sh /entrypoint.sh
-COPY --chmod=0755 links.sh /usr/local/bin/slipgate-links
-COPY --chmod=0755 masterdns-info.sh /usr/local/bin/masterdns-info
+COPY --chmod=0755 app/firewall.sh /usr/local/share/dns-tunnels/firewall.sh
+COPY masterdns/masterdns.sh /usr/local/share/dns-tunnels/masterdns.sh
+COPY --chmod=0755 app/entrypoint.sh /entrypoint.sh
+COPY --chmod=0755 slipgate/links.sh /usr/local/bin/slipgate-links
+COPY --chmod=0755 masterdns/info.sh /usr/local/bin/masterdns-info
 ENV SLIPGATE=true
 CMD ["/entrypoint.sh"]
