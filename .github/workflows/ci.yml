@@ -7,36 +7,37 @@ permissions:
 env:
   FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
   FLY_ORG: ${{ vars.FLY_ORG }}
-  APP: udp-test-${{ github.run_id }}
+  APP: dns-lab-${{ github.run_id }}
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      ip: ${{ steps.d.outputs.ip }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: superfly/flyctl-actions/setup-flyctl@master
-      - id: d
-        run: |
-          cd udp
-          flyctl apps create "$APP" --org "${FLY_ORG:-personal}"
-          flyctl ips allocate-v4 -a "$APP" --yes
-          flyctl deploy -a "$APP" --ha=false
-          sleep 30
-          echo "ip=$(flyctl ips list -a "$APP" --json | jq -r '.[] | with_entries(.key |= ascii_downcase) | select(.type=="v4") | .address' | head -1)" >>"$GITHUB_OUTPUT"
+      - run: |
+          export FLY_APP_NAME=$APP SLIPGATE_DOMAIN=example.com
+          export SLIPGATE_PASSWORD=$(printf '%s' "$FLY_API_TOKEN-$GITHUB_RUN_ID" | sha256sum | cut -c1-24); echo "::add-mask::$SLIPGATE_PASSWORD"
+          bash deploy/fly-deploy.sh >/tmp/deploy.log 2>&1 || { tail -30 /tmp/deploy.log; exit 1; }
+          sleep 45
   client:
     needs: deploy
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - {os: macos-15-intel, vantage: macos}
+          - {os: ubuntu-latest, vantage: ubuntu}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -u udp/client.py "${{ needs.deploy.outputs.ip }}"
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.25", cache: false}
+      - run: |
+          export SLIPGATE_PASSWORD=$(printf '%s' "$FLY_API_TOKEN-$GITHUB_RUN_ID" | shasum -a 256 | cut -c1-24); echo "::add-mask::$SLIPGATE_PASSWORD"
+          VANTAGE=${{ matrix.vantage }} bash ci/lab.sh
   destroy:
     needs: [deploy, client]
     if: always()
