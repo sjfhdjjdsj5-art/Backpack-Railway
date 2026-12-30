@@ -7,16 +7,13 @@
 #   SLIPGATE_NAIVE_DOMAIN optional (default: the domain itself)
 #   MASTERDNS             yes (default) or no
 #   MASTERDNS_DOMAIN      optional (default: m.<domain>)
-#   SLIPGATE_DNS_MTU      optional: largest DNS answer of dnstt and vaydns in bytes (default 512)
-#   MASTERDNS_DOWNLOAD_MTU  optional: MasterDnsVPN download size in bytes (default 220)
 #   MASTERDNS_ENCRYPTION  optional: 2 ChaCha20 (default), 3, 4, 5 AES-GCM
 #   MASTERDNS_CONFIG      optional: your server_config.toml, or single "KEY = value" lines
 set -euo pipefail
 # Keep the tunnel users away from this machine and from private networks (Fly 6PN included).
 /usr/local/share/dns-tunnels/firewall.sh
 # Small DNS answers: on a real Fly.io app, large ones were often lost on the way back and tunnels stalled.
-DNS_MTU=${SLIPGATE_DNS_MTU:-512}
-[[ $DNS_MTU =~ ^[0-9]+$ ]] && (( DNS_MTU >= 512 && DNS_MTU <= 1232 )) || { echo "[tunnels] ERROR: SLIPGATE_DNS_MTU must be 512 to 1232." >&2; exit 1; }
+DNS_MTU=512   # fixed on purpose
 say() { echo "[slipgate] $*"; }
 die() { say "ERROR: $*" >&2; exit 1; }
 
