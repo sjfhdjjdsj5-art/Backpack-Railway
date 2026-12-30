@@ -62,10 +62,21 @@ docker logs dtest 2>&1 | grep -q 'a&b|c' && bad "value in log" || ok "values not
 docker exec dtest masterdns-info >"$W/c.toml"
 tunnels "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dtest)" "$W/c.toml" "$PUB" "$PASS" custom-config
 stop_clients
-for v in 'UDP_PORT = 53' 'NO_SUCH_KEY = 1' 'garbage'; do
-    start -e "MASTERDNS_CONFIG=$v"
-    [ "$(docker inspect -f '{{.State.Running}}' dtest)" = false ] && docker logs dtest 2>&1 | grep -q 'ERROR: MASTERDNS_CONFIG' && ok "refused: $v" || bad "accepted: $v"
-done
+# a whole config file, with Windows line ends, comments with ";" and the values the project manages
+full=$(sed -e 's/^LOG_LEVEL = .*/LOG_LEVEL = "DEBUG"/' -e 's/^MAX_PACKETS_PER_BATCH = .*/MAX_PACKETS_PER_BATCH = 7/' \
+    -e 's/^DOMAIN = .*/DOMAIN = ["wrong.test"]/' -e 's/^UDP_PORT = .*/UDP_PORT = 53/' -e 's/^DATA_ENCRYPTION_METHOD = .*/DATA_ENCRYPTION_METHOD = 5/' "$W/md/server_config.toml.simple"
+    echo '# a; comment'; echo 'NO_SUCH_KEY = 1')
+start -e "MASTERDNS_CONFIG=$(sed 's/$/\r/' <<<"$full")"
+c=$(docker exec dtest cat /data/masterdns/server_config.toml)
+[ "$(docker inspect -f '{{.State.Running}}' dtest)" = true ] && ok "runs with a whole config file" || { bad "whole file: stopped"; docker logs dtest 2>&1 | tail -15; }
+grep -qx 'LOG_LEVEL = "DEBUG"' <<<"$c" && grep -qx 'MAX_PACKETS_PER_BATCH = 7' <<<"$c" && ok "user values used" || bad "user values"
+grep -qx 'UDP_PORT = 5320' <<<"$c" && grep -qx 'DOMAIN = \["m.example.com"\]' <<<"$c" && grep -qx 'DATA_ENCRYPTION_METHOD = 2' <<<"$c" && ok "project values kept" || bad "project values"
+docker logs dtest 2>&1 | grep -q 'no setting named NO_SUCH_KEY' && ok "unknown name warned" || bad "no warning"
+docker exec dtest masterdns-info >"$W/c.toml"
+tunnels "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dtest)" "$W/c.toml" "$PUB" "$PASS" whole-file
+stop_clients
+start -e MASTERDNS_CONFIG=garbage
+[ "$(docker inspect -f '{{.State.Running}}' dtest)" = false ] && ok "garbage refused" || bad "garbage accepted"
 docker rm -f dtest >/dev/null
 
 echo "== result: $FAILS failures"; exit $((FAILS > 0))
