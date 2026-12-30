@@ -38,16 +38,17 @@ sudo apt-get install -y -qq tcpdump >/dev/null 2>&1; which tcpdump
 rsh masterdns-info | sed -n '/^[A-Z#]/p' >"$W/c.toml"
 KEY=$(grep '^ENCRYPTION_KEY = ' "$W/c.toml" | cut -d'"' -f2); echo "::add-mask::$KEY"
 pub=$(rsh "cat /data/server.pub" | grep -oE '^[0-9a-f]{64}' | head -1)
-count() { sudo tcpdump -n -r "$W/r.pcap" "$1" 2>/dev/null | wc -l; }
-for n in 1 2 3 4 5 6; do
-    flyctl ssh console -a "$APP" -C "timeout 200 tcpdump -n -U -i any -w /tmp/c.pcap udp" >/dev/null 2>&1 &
+for n in 1 2 3 4; do
+    flyctl ssh console -a "$APP" -C "timeout 200 tcpdump -n -U -i any -w /tmp/c.pcap udp port 53" >/dev/null 2>&1 &
     cap=$!
-    sudo timeout 200 tcpdump -n -U -i any -w "$W/r.pcap" "udp and host $ip" >/dev/null 2>&1 &
+    dev=$(ip route get "$ip" | grep -oP 'dev \K\S+')
+    sudo timeout 200 tcpdump -n -U -i "$dev" -w "$W/r.pcap" "host $ip and (udp port 53 or icmp)" >/dev/null 2>&1 &
     sleep 6
     tunnels "$ip" "$W/c.toml" "$pub" "$SLIPGATE_PASSWORD" "Fly #$n"; stop_clients
     sleep 3; sudo pkill -INT -f "$W/r.pcap"; rsh "pkill -INT tcpdump"; wait $cap 2>/dev/null; sleep 2
-    echo "TRIAL $n client: sent=$(count "dst host $ip and dst port 53") got_back=$(count "src host $ip and src port 53")"
-    rsh "sh -c 'i=\$(tcpdump -n -r /tmp/c.pcap \"inbound and dst port 53 and not host 127.0.0.1\" 2>/dev/null | wc -l); o=\$(tcpdump -n -r /tmp/c.pcap \"outbound and src port 53 and not host 127.0.0.1\" 2>/dev/null | wc -l); echo \"TRIAL '$n' server: received=\$i sent=\$o\"; echo TRIAL '$n' loopback:; tcpdump -n -r /tmp/c.pcap host 127.0.0.1 2>/dev/null | awk \"{split(\\\$0,a,\\\" \\\"); print}\" | grep -oE \"127\\.0\\.0\\.1\\.(53[0-9]{2}) > |> 127\\.0\\.0\\.1\\.(53[0-9]{2}):\" | sort | uniq -c'"
-    flyctl logs -a "$APP" --no-tail 2>/dev/null | grep -iE 'dnsrouter|router|timeout|drop|ERROR' | tail -5
+    rsh "sh -c 'tcpdump -tt -n -r /tmp/c.pcap not host 127.0.0.1 2>/dev/null | gzip -9 | base64 -w0'" | tr -cd 'A-Za-z0-9+/=' | base64 -d | gunzip >"$W/s.txt"
+    sudo tcpdump -tt -n -r "$W/r.pcap" udp 2>/dev/null >"$W/r.txt"
+    echo "ANALYSIS trial $n: server lines=$(wc -l <"$W/s.txt") client lines=$(wc -l <"$W/r.txt") icmp=$(sudo tcpdump -n -r "$W/r.pcap" icmp 2>/dev/null | wc -l)"
+    python3 ci/analyze.py "$W/s.txt" "$W/r.txt" | sed 's/^/ANALYSIS /'
 done
 echo "== result: $FAILS failures"
