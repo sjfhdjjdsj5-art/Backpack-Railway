@@ -435,6 +435,34 @@ Without `NET_ADMIN` and `/dev/net/tun` the log shows `/dev/net/tun does not exis
 
 ---
 
+## Iran-side CLI (bprw)
+
+Test and build tunnels from the Iran server. The foreign server needs one variable: `BPRW_LINK`.
+
+On the Iran server (Python 3.8+ and openssl):
+
+```bash
+curl -fsSLo bprw https://raw.githubusercontent.com/DariushDashtiRahmatAbadi/Backpack-Railway/main/cli/bprw.py
+sudo python3 bprw install
+sudo bprw link                            # put the link in BPRW_LINK on the foreign server
+sudo bprw test                            # or: --only eztunnel,backpack/wsmux
+sudo bprw apply best --ports 443,8443=2053
+```
+
+`sudo bprw` alone opens a menu (arrows, space to mark tests, Enter, q to go back) with a step-by-step tunnel builder. The public IP is detected automatically.
+
+- The link is a secret.
+- Open TCP 8880 and TCP/UDP 8881 on the Iran server, plus the ports you forward.
+- A test pauses the permanent tunnel until it ends.
+- For now: 9 BackPack methods and 5 EZTunnel methods, TCP forwarding only.
+
+**DNS tunnels** (DNSTT, VayDNS, Slipstream, Soar, MasterDnsVPN) need the foreign server on Fly.io with `SLIPGATE_DOMAIN` (see SlipGate). Their clients and settings come over the same link.
+
+- `sudo bprw test --only dns`
+- `sudo bprw apply dns/vaydns-socks --listen 127.0.0.1:1080` gives a SOCKS5 proxy on the Iran server.
+- If the default DNS resolver does not work, set one in the "DNS resolvers" menu.
+- The Iran server needs `ssh`, and Ubuntu 22.04+ for Slipstream.
+
 ## Port forwarding
 
 On the Iran server, **Forwarded Ports** decides which public port goes to which port **inside the container**:

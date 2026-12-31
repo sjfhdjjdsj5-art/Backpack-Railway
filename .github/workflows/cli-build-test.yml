@@ -1,0 +1,30 @@
+name: CLI build test
+on:
+  push:
+    branches: [claude/cli-build-test]
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t bprw-test .
+      - name: The agent and the clients run in the image
+        run: |
+          docker run --rm --entrypoint sh bprw-test -c '
+            set -e
+            bprw --help >/dev/null
+            ls -l /usr/local/share/bprw/clients
+            /usr/local/share/bprw/clients/vaydns-client -v 2>&1 | head -2
+          '
+      - name: The clients run on Ubuntu 22.04
+        run: |
+          id=$(docker create bprw-test)
+          docker cp "$id:/usr/local/share/bprw/clients" "$RUNNER_TEMP/clients"
+          docker rm "$id" >/dev/null
+          c="$RUNNER_TEMP/clients"
+          "$c/slipstream-client" --help | head -3
+          "$c/masterdnsvpn-client" -version 2>&1 | head -3 || true
+          "$c/soar-client" -h 2>&1 | head -3 || true
+          "$c/vaydns-client" -v 2>&1 | head -2
+          ldd "$c/slipstream-client"
