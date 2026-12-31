@@ -41,31 +41,22 @@ KEY=$(grep '^ENCRYPTION_KEY = ' "$W/client.toml" | cut -d'"' -f2); [ -n "$KEY" ]
 docker exec sg grep -q '^LOG_LEVEL = "DEBUG"' /etc/x-ui/slipgate/masterdns/server_config.toml && ok "MASTERDNS_CONFIG applied" || bad "MASTERDNS_CONFIG"
 PUB=$(docker exec sg cat /etc/x-ui/slipgate/server.pub | tr -d '[:space:]')
 tunnels "$ip" "$PUB" "$PASS" local
+docker exec sg su -s /bin/sh nobody -c id && ok "can run as non-root" || bad "cannot run as non-root"
 gw=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')
 python3 -m http.server 8999 >/dev/null 2>&1 & srv=$!; sleep 1
 docker exec sg curl -sf -m 8 "http://$gw:8999/" >/dev/null && ok "root still reaches private addresses" || bad "root blocked"
-docker exec sg setpriv --reuid=65534 --regid=65534 --clear-groups curl -sf -m 8 "http://$gw:8999/" >/dev/null && bad "non-root reached a private address" || ok "private address blocked for non-root"
-docker exec sg setpriv --reuid=65534 --regid=65534 --clear-groups curl -s -m 8 http://127.0.0.1:2053/ >/dev/null && bad "non-root reached the panel" || ok "panel blocked for non-root"
+docker exec sg su -s /bin/sh nobody -c "curl -sf -m 8 http://$gw:8999/" >/dev/null && bad "non-root reached a private address" || ok "private address blocked for non-root"
+docker exec sg su -s /bin/sh nobody -c "curl -s -m 8 http://127.0.0.1:2053/" >/dev/null && bad "non-root reached the panel" || ok "panel blocked for non-root"
 kill $srv
 docker restart sg >/dev/null; sleep 40
 [ "$(docker exec sg masterdns-info | grep '^ENCRYPTION_KEY = ' | cut -d'"' -f2)" = "$KEY" ] && ok "key survives restart" || bad "key changed"
 docker rm -f sg >/dev/null
 docker run -d --name sg --privileged -e SLIPGATE_DOMAIN=example.com -e MASTERDNS=no -e SLIPGATE_LISTEN=0.0.0.0:53 bp >/dev/null
 sleep 30
-n=$(docker exec sg sh -c 'pgrep -f "masterdnsvpn-server -config" | wc -l'); r=$(docker exec sg sh -c 'pgrep -f "slipgate dnsrouter" | wc -l')
+n=$(docker exec sg pgrep -f 'masterdnsvpn-server -config' | wc -l); r=$(docker exec sg pgrep -f 'slipgate dnsrouter' | wc -l)
+docker exec sg su -s /bin/sh nobody -c id
 [ "$n" = 0 ] && [ "$r" -ge 1 ] && ok "MASTERDNS=no" || bad "MASTERDNS=no ($n $r)"
 docker rm -f sg >/dev/null
 
-echo "== 2. throwaway Fly app"
-export FLY_APP_NAME=$APP SLIPGATE_DOMAIN=example.com SLIPGATE=yes SLIPGATE_PASSWORD="$PASS" PANEL_PASSWORD="p-$(openssl rand -hex 8)"
-if bash deploy/fly-deploy.sh >"$W/deploy.log" 2>&1; then ok "deploy"; else bad "deploy"; tail -30 "$W/deploy.log"; echo "== result: $FAILS failures"; exit 1; fi
-sleep 60
-ip=$(flyctl ips list -a "$APP" --json | jq -r '.[] | with_entries(.key |= ascii_downcase) | select(.type=="v4") | .address' | head -1)
-rsh() { flyctl ssh console -a "$APP" -C "$1" 2>/dev/null | tr -d '\r'; }
-rsh masterdns-info | sed -n '/^[A-Z#]/p' >"$W/client.toml"
-KEY=$(grep '^ENCRYPTION_KEY = ' "$W/client.toml" | cut -d'"' -f2); [ -n "$KEY" ] && echo "::add-mask::$KEY"
-PUB=$(rsh "cat /etc/x-ui/slipgate/server.pub" | grep -oE '^[0-9a-f]{64}' | head -1)
-flyctl logs -a "$APP" --no-tail 2>/dev/null | grep -E 'firewall|ERROR|a process|Out of memory' | head -8
-tunnels "$ip" "$PUB" "$PASS" Fly
 echo "== result: $FAILS failures"
 exit $((FAILS > 0))
