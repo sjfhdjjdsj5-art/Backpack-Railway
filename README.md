@@ -451,11 +451,6 @@ sudo bprw apply best --ports 443,8443=2053
 
 `sudo bprw` alone opens a menu (arrows, space to mark tests, Enter, q to go back) with a step-by-step tunnel builder. The public IP is detected automatically.
 
-<<<<<<< HEAD
-- The link is a secret.
-- Open TCP 8880 and TCP/UDP 8881 on the Iran server, plus the ports you forward.
-- A test pauses the permanent tunnel until it ends.
-=======
 `sudo bprw panel` starts a web panel and prints its address and password (port 7788, HTTPS with the server's own certificate): build, stop, restart, remove and read the log of tunnels, run selected tests, copy the link.
 
 Every tunnel is its own process (`bprw-tunnel@NAME`), so several run at once; the `bprw` service holds the control channel and the panel. Without systemd run `sudo bprw daemon`.
@@ -465,7 +460,6 @@ Every tunnel is its own process (`bprw-tunnel@NAME`), so several run at once; th
 - The link is a secret.
 - Open TCP 7788 (panel) and 8880, and TCP/UDP 8881 and 8901+ (one per tunnel) on the Iran server, plus the ports you forward.
 - Tests from the panel leave running tunnels alone; `bprw test` on the command line stops the `bprw` service until it ends.
->>>>>>> 7665e0310a0705133eae9aa0d6e2611043513d5a
 - For now: 9 BackPack methods and 5 EZTunnel methods, TCP forwarding only.
 
 **DNS tunnels** (DNSTT, VayDNS, Slipstream, Soar, MasterDnsVPN) need the foreign server on Fly.io with `SLIPGATE_DOMAIN` (see SlipGate). Their clients and settings come over the same link.
