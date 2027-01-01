@@ -16,6 +16,8 @@ jobs:
             set -e
             bprw --help >/dev/null
             eztunnel --version
+            bprw --version
+            command -v ctunnel-engine
             ls -l /usr/local/share/bprw/clients
             /usr/local/share/bprw/clients/vaydns-client -v 2>&1 | head -2
             /usr/local/share/bprw/clients/naive-client --version
@@ -24,12 +26,13 @@ jobs:
       - name: Build with BackPack only (the EZTunnel and client stages are skipped)
         run: |
           set -o pipefail
-          DOCKER_BUILDKIT=1 docker build --progress=plain --build-arg WITH_EZTUNNEL=no --build-arg WITH_DNS=no -t bprw-min . 2>&1 | tee min.log
+          DOCKER_BUILDKIT=1 docker build --progress=plain --build-arg WITH_EZTUNNEL=no --build-arg WITH_CTUNNEL=no --build-arg WITH_DNS=no -t bprw-min . 2>&1 | tee min.log
           ! grep -E "cargo build|cmd/soar-client" min.log
           docker run --rm --entrypoint sh bprw-min -c '
             set -e
             bprw --help >/dev/null
             ! command -v eztunnel
+            ! command -v ctunnel-engine
             test ! -e /usr/local/share/bprw/clients/vaydns-client
             test ! -e /usr/local/share/bprw/clients/slipstream-client
             test ! -e /usr/local/share/bprw/clients/noizdns-client
