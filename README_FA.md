@@ -20,6 +20,8 @@
 | **Blitz.cloud** | طبق قوانینش مجاز نیست | [Blitz.cloud](#blitzcloud) |
 | **SlipGate** (اختیاری) | فقط Fly.io | [SlipGate](#slipgate) |
 
+> **بیلد سبک:** بخش‌های اختیاری (EZTunnel، C-Tunnel، کلاینت‌های DNS، SlipGate، Goose و نود ربکا) فقط وقتی ساخته می‌شوند که متغیرشان ست شده باشد. Railway متغیرها را موقع بیلد می‌بیند. Fly با `fly deploy` ساده نمی‌بیند: `[build.args]` را در `fly.toml` بگذارید (مثل `WITH_REBECCA = "yes"`) یا از `deploy/fly-deploy.sh` استفاده کنید.
+
 ## فهرست
 
 - [این پروژه چه کار می‌کند؟](#این-پروژه-چه-کار-میکند)
@@ -495,8 +497,6 @@ timeout 5 bash -c '</dev/tcp/xxxx.proxy.rlwy.net/11105' && echo open || echo clo
 
 ## خط فرمان سرور ایران (bprw)
 
-در هر ریلیز، فایل تکی `bprw` هم هست که Python لازم ندارد (`bprw-linux-amd64`، `bprw-linux-arm64` و نسخه‌های `-musl` برای Alpine): دانلود کنید، `chmod +x` بزنید و `sudo ./bprw-linux-amd64 install` را اجرا کنید. نسخه‌های معمولی glibc 2.28 یا بالاتر می‌خواهند (Debian 10، Ubuntu 20.04، AlmaLinux 8).
-
 تونل‌ها را از سرور ایران تست کن و بساز. سرور خارج فقط یک متغیر می‌خواهد: `BPRW_LINK`.
 
 روی سرور ایران (Python 3.8 به بالا و openssl):
@@ -555,6 +555,7 @@ sudo bprw apply best --ports 443,8443=2053
 
 - ساخت تونل درختی است: هسته ← خانواده ← متد (فلش‌ها و Enter).
 - `sudo bprw qr` و دکمهٔ «لینک‌ها و QR» در پنل: لینک `BPRW_LINK`، پراکسی‌های SOCKS5 و بعد از تست DNS، لینک‌های `slipnet://`.
+- بخش «متغیرهای سرور خارج» در پنل: از فرم، متن آماده برای Railway یا Fly ساخته می‌شود. مقدارها در مرورگر می‌مانند و ذخیره یا ارسال نمی‌شوند.
 - متدها: ۲۰ متد BackPack، ۵ متد EZTunnel، ۱۴ متد C-Tunnel و ۱۳ متد SlipGate/MasterDNS.
 - اضافه نشده: تونل‌های Direct بک‌پک (روی Fly و Railway کار نمی‌کنند) و GooseRelay (به Apps Script خودتان نیاز دارد).
 - `pck` تست نشده است.

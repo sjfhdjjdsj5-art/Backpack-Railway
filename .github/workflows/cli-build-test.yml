@@ -5,43 +5,38 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      DOCKER_BUILDKIT: "1"
+      HAS: |
+        have=
+        command -v eztunnel >/dev/null && have="$have eztunnel"
+        command -v ctunnel-engine >/dev/null && have="$have ctunnel"
+        test -e /usr/local/share/bprw/clients/vaydns-client && have="$have dns"
+        test -x /opt/slipgate/usr/local/bin/slipgate && have="$have slipgate"
+        command -v goose-server >/dev/null && have="$have goose"
+        test -x /opt/rebecca/node/rebecca-node && have="$have rebecca"
+        echo "built:$have"
     steps:
       - uses: actions/checkout@v4
-      - name: Build with every core
-        run: DOCKER_BUILDKIT=1 docker build -t bprw-test .
-      - name: The agent, EZTunnel and the clients run in the image
-        run: |
-          docker run --rm --entrypoint sh bprw-test -c '
-            set -e
-            bprw --help >/dev/null
-            eztunnel --version
-            bprw --version
-            command -v ctunnel-engine
-            ls -l /usr/local/share/bprw/clients
-            /usr/local/share/bprw/clients/vaydns-client -v 2>&1 | head -2
-            /usr/local/share/bprw/clients/naive-client --version
-            /usr/local/share/bprw/clients/noizdns-client -h 2>&1 | head -3
-          '
-      - name: Build with BackPack only (the EZTunnel and client stages are skipped)
+      - name: No variables - nothing optional is built
         run: |
           set -o pipefail
-          DOCKER_BUILDKIT=1 docker build --progress=plain --build-arg WITH_EZTUNNEL=no --build-arg WITH_CTUNNEL=no --build-arg WITH_DNS=no -t bprw-min . 2>&1 | tee min.log
-          ! grep -E "cargo build|cmd/soar-client" min.log
-          docker run --rm --entrypoint sh bprw-min -c '
-            set -e
-            bprw --help >/dev/null
-            ! command -v eztunnel
-            ! command -v ctunnel-engine
-            test ! -e /usr/local/share/bprw/clients/vaydns-client
-            test ! -e /usr/local/share/bprw/clients/slipstream-client
-            test ! -e /usr/local/share/bprw/clients/noizdns-client
-            test ! -e /usr/local/share/bprw/clients/naive-client
-          '
-      - name: The new clients run on Ubuntu 22.04
+          docker build --progress=plain -t none . 2>&1 | tee none.log
+          ! grep -E "cargo build|cmd/soar-client|cmd/ctunnel|goose-server ./cmd|slipgate/releases|masterdnsvpn-server ./cmd" none.log
+          out=$(docker run --rm --entrypoint sh none -c "$HAS"); echo "$out"; [ "$out" = "built:" ]
+          docker run --rm --entrypoint sh none -c 'bprw --help >/dev/null && backpack --help >/dev/null 2>&1; command -v backpack && test -x /app/x-ui'
+      - name: Variables alone (as Railway passes them)
         run: |
-          id=$(docker create bprw-test)
-          docker cp "$id:/usr/local/share/bprw/clients" "$RUNNER_TEMP/clients"
-          docker rm "$id" >/dev/null
-          "$RUNNER_TEMP/clients/naive-client" --version
-          "$RUNNER_TEMP/clients/noizdns-client" -h 2>&1 | head -3
+          docker build --build-arg EZTUNNEL_CODE=dummy --build-arg XRAY_PANEL=Rebecca -t vars .
+          out=$(docker run --rm --entrypoint sh vars -c "$HAS"); echo "$out"; [ "$out" = "built: eztunnel rebecca" ]
+          ! docker history --no-trunc vars | grep -w dummy
+      - name: Each switch on
+        run: |
+          docker build --build-arg WITH_EZTUNNEL=yes --build-arg WITH_CTUNNEL=yes --build-arg WITH_DNS=yes \
+            --build-arg WITH_SLIPGATE=yes --build-arg WITH_GOOSE=yes --build-arg WITH_REBECCA=yes -t all .
+          out=$(docker run --rm --entrypoint sh all -c "$HAS"); echo "$out"; [ "$out" = "built: eztunnel ctunnel dns slipgate goose rebecca" ]
+          docker run --rm --entrypoint sh all -c 'set -e; eztunnel --version; ls -l /usr/local/share/bprw/clients; ls -ld /opt/slipgate /opt/slipgate/tmp /opt/slipgate/data; test -f /usr/local/share/backpack-railway/goose-Code.gs; chroot /opt/slipgate /usr/local/bin/slipgate --help >/dev/null'
+      - name: A missing part is reported at start
+        run: |
+          out=$(timeout 60 docker run --rm -e XRAY_PANEL=rebecca none 2>&1 || true); echo "$out" | grep "built without the Rebecca node"

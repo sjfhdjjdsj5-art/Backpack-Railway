@@ -17,7 +17,7 @@ import ssl, statistics, subprocess, sys, tarfile, tempfile, threading, time, url
 
 ROOT = os.geteuid() == 0
 BIN_DIR = os.environ.get("BPRW_BIN", "")
-VERSION = "0.1.1"        # of bprw itself; releases are tagged v<VERSION>
+VERSION = "0.1.0"        # of bprw itself; releases are tagged v<VERSION>
 EZ_VERSION = "v0.18.0"   # the same release the image builds
 CT_VERSION = "v2.2.1"    # the same C-Tunnel release the image builds
 MB = 1024 * 1024
@@ -41,30 +41,6 @@ def say(msg=""):
 
 def die(msg):
     sys.exit("error: " + msg)
-
-
-FROZEN = bool(getattr(sys, "frozen", False))   # the single-file build made for releases
-PROGRAM = sys.executable if FROZEN else os.path.realpath(__file__)
-SELF = [PROGRAM] if FROZEN else [sys.executable, PROGRAM]   # how this program starts itself again
-
-
-def prepare_frozen():
-    """The single-file build carries its own libraries: other programs must not get them."""
-    original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
-    if original is None:
-        os.environ.pop("LD_LIBRARY_PATH", None)
-    else:
-        os.environ["LD_LIBRARY_PATH"] = original
-    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"   # a copy of itself unpacks its own files
-    # the built-in OpenSSL looks for certificates where the build system keeps them
-    for path in ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem"):
-        if os.path.exists(path):
-            os.environ.setdefault("SSL_CERT_FILE", path)
-            break
-
-
-if FROZEN:
-    prepare_frozen()
 
 
 def data_dir():
@@ -514,7 +490,7 @@ class DnsTunnel:
                "BPRW_SSH_PASSWORD": info["password"]}
         host, _, port = inner.rpartition(":")
         if self.through_proxy:   # naive's local port is a SOCKS5 proxy: ssh asks it for the server's sshd
-            pipe = " ".join(shlex.quote(x) for x in (*SELF, "socks-pipe", port))
+            pipe = " ".join(shlex.quote(x) for x in (sys.executable, os.path.abspath(__file__), "socks-pipe", port))
             extra, host, port = ["-o", f"ProxyCommand={pipe} %h %p"], SSH_HOST, "22"
         else:
             extra = []
@@ -1538,7 +1514,7 @@ Description={description}
 After=network-online.target
 
 [Service]
-ExecStart={program} {command}
+ExecStart={python} {script} {command}
 Environment=BPRW_DATA={data}
 Restart=always
 RestartSec=3
@@ -1555,8 +1531,8 @@ def install_service():
     for unit, description, command in (("bprw.service", "Backpack-Railway panel", "daemon"),
                                        ("bprw-tunnel@.service", "Backpack-Railway tunnel %i", "run %i")):
         with open("/etc/systemd/system/" + unit, "w") as f:
-            f.write(UNIT.format(description=description, program=" ".join(SELF), command=command,
-                                data=data_dir()))
+            f.write(UNIT.format(description=description, python=sys.executable, command=command,
+                                script=os.path.realpath(__file__), data=data_dir()))
     subprocess.run(["systemctl", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "enable", "bprw"], check=True, capture_output=True)
     subprocess.run(["systemctl", "restart", "bprw"], check=True)
@@ -1608,7 +1584,7 @@ class Runner:
                 if alive:
                     self.stop(name)
                 self.children[name] = subprocess.Popen(
-                    [*SELF, "run", name], stdin=subprocess.DEVNULL,
+                    [sys.executable, os.path.realpath(__file__), "run", name], stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "BPRW_DATA": data_dir()})
             self.gen[name] = t["gen"]
 
@@ -1909,7 +1885,7 @@ PANEL_HTML = """<!doctype html>
 *{box-sizing:border-box}body{margin:0;font:15px/1.7 system-ui,Tahoma,sans-serif;background:var(--bg);color:var(--fg)}
 main{max-width:760px;margin:auto;padding:12px}section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px}
 h1{font-size:18px;margin:6px 0 12px}h2{font-size:15px;margin:0 0 8px}
-button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-width:100%}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-width:100%}
 button{cursor:pointer}button.main{background:var(--accent);border-color:var(--accent);color:var(--card)}button:disabled{opacity:.5}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1;min-width:140px}
 .item{border-top:1px solid var(--line);padding:8px 0}.mute{color:var(--mute);font-size:13px}.ok{color:var(--ok)}.bad{color:var(--bad)}
@@ -1934,6 +1910,11 @@ details{margin-left:6px}#tree details>*:not(summary){margin-left:14px;border-lef
 <section><h2>تنظیمات</h2><div id="cores"></div>
 <div class="row"><input id="resolvers" class="grow ltr" placeholder="DNS resolvers (خالی = خودکار)"><button id="save">ذخیره</button></div>
 <div class="mute">هستهٔ خاموش نه روی ایران نصب می‌شود و نه در ایمیج سرور خارج ساخته می‌شود. بعد از تغییر هسته‌ها، لینک جدید را در BPRW_LINK بگذار و سرور خارج را دوباره دیپلوی کن.</div></section>
+<section><h2>متغیرهای سرور خارج</h2>
+<div class="mute">هر فیلدی را که لازم دارید پر کنید و «بساز» را بزنید. فیلد خالی در خروجی نمی‌آید. چیزی ذخیره یا ارسال نمی‌شود؛ متن را خودتان در Railway یا Fly بگذارید.</div>
+<div id="vars"></div>
+<div class="row"><select id="varfmt"><option value="railway">Railway (Raw Editor)</option><option value="script">Fly: اسکریپت دیپلوی</option><option value="fly">Fly: دستور secrets و fly.toml</option></select><button class="main" id="mkvars">بساز</button><button id="copyvars" hidden>کپی</button></div>
+<div id="varwarn" class="bad"></div><pre id="varout" class="word" hidden></pre></section>
 </div></main>
 <script>
 const $=id=>document.getElementById(id), el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
@@ -1969,6 +1950,70 @@ async function showLinks(){
       return branch(l.title,[q,el("pre",l.text,"word"),copy])}));
     if(box.firstChild)box.firstChild.open=true;
   }catch(e){alert(e.message)}
+}
+// [name, Persian help, kind or choices]; kinds: "" text, "pw" hidden, "area" several lines
+const YN=["yes","no"], TF=["true","false"], VARS=[
+ ["تونل‌ها",[["BPRW_LINK","لینک bprw (خالی = لینک همین سرور)","pw"],["TUNNEL_LINK","لینک Setup بک‌پک","pw"],["TEST_LINK","لینک تست اتصال بک‌پک","pw"],["EZTUNNEL_CODE","کد ezt1- ؛ off خاموش می‌کند","pw"],["CTUNNEL_LINK","لینک ctunnel:// ؛ off خاموش می‌کند","pw"],["CTUNNEL_TEST_LINK","لینک ctunnel-test://","pw"]]],
+ ["پنل بک‌پک",[["PANEL_PASSWORD","۸ تا ۱۲۸ کاراکتر","pw"],["PANEL_PORT","پیش‌فرض 7777",""],["BACKPACK_WEBUI","پنل وب بک‌پک",TF],["BACKPACK_MONITOR","نگهبان و ربات تلگرام",TF]]],
+ ["Xray و Rebecca",[["XRAY_PANEL","پیش‌فرض sanaei",["sanaei","rebecca"]],["REBECCA_NODE_BUNDLE","کل Node install bundle","area"],["REBECCA_NODE_PORT","پیش‌فرض 62050",""],["REBECCA_NODE_PUBLIC","اتصال مستقیم بدون تونل",TF],["REBECCA_NODE_TO_MASTER","چاپ گواهی نود در لاگ",TF],["REBECCA_CONTROL_BOOTSTRAP","کل فایل bootstrap","area"]]],
+ ["SlipGate و MasterDNS (فقط Fly)",[["SLIPGATE","روشن یا خاموش",YN],["SLIPGATE_DOMAIN","دامنه",""],["SLIPGATE_USER","پیش‌فرض user1",""],["SLIPGATE_PASSWORD","۸ تا ۶۴ کاراکتر","pw"],["SLIPGATE_DISABLE","مثلا soar-direct,naive",""],["SLIPGATE_NAIVE_DOMAIN","دامنهٔ NaiveProxy",""],["MASTERDNS","پیش‌فرض yes",YN],["MASTERDNS_DOMAIN","پیش‌فرض m.دامنه",""],["MASTERDNS_ENCRYPTION","۲ = ChaCha20",["2","3","4","5"]],["MASTERDNS_CONFIG","خط‌های KEY = value","area"]]],
+ ["GooseRelayVPN",[["GOOSE","سرور روی پورت 9443",YN]]],
+ ["بیلد: هسته‌ها",[["WITH_EZTUNNEL","خالی = طبق هسته‌های همین پنل",YN],["WITH_CTUNNEL","خالی = طبق هسته‌های همین پنل",YN],["WITH_DNS","خالی = طبق هسته‌های همین پنل",YN],["WITH_SLIPGATE","خالی = طبق SLIPGATE",YN],["WITH_GOOSE","خالی = طبق GOOSE",YN],["WITH_REBECCA","خالی = طبق XRAY_PANEL",YN]]],
+ ["بیلد: نسخه‌ها (پیشرفته؛ VERSION و COMMIT را با هم عوض کنید)",[["REBECCA_NODE_VERSION","پیش‌فرض latest",""],...["MASTERDNS","SOAR","GOOSE","CTUNNEL","EZTUNNEL"].flatMap(n=>[[n+"_VERSION","",""],[n+"_COMMIT","",""]]),["SLIPSTREAM_COMMIT","",""],["NOIZDNS_COMMIT","",""],["DNSTT_COMMIT","",""]]],
+ ["Fly: فقط برای اسکریپت دیپلوی",[["FLY_APP_NAME","نام اپ",""],["FLY_REGION","پیش‌فرض fra",""],["FLY_ORG","پیش‌فرض personal",""],["FLY_VM_MEMORY","مگابایت",["256","512","1024","2048"]]]]];
+const BUILD=/^(WITH_|REBECCA_NODE_VERSION$)|_(VERSION|COMMIT)$/, fields={};
+const sh=v=>"'"+v.replaceAll("'","'\\\\''")+"'";
+function varForm(){
+  $("vars").replaceChildren(...VARS.map(([title,list])=>branch(title,list.map(([name,help,kind])=>{
+    const box=el("div","","item");let i;
+    if(Array.isArray(kind)){i=el("select");for(const v of ["",...kind]){const o=el("option",v||"—");o.value=v;i.append(o)}}
+    else if(kind==="area"){i=el("textarea");i.rows=3}
+    else{i=el("input");if(kind==="pw")i.type="password"}
+    i.className="ltr";i.style.width="100%";i.autocomplete="new-password";fields[name]=i;
+    box.append(el("b",name,"ltr"),el("div",help,"mute"),i);return box}))));
+}
+function varValues(){
+  const out={};
+  for(const [name,i] of Object.entries(fields)){
+    let v=i.value.replaceAll("\\r","").trim();
+    // one line is safer to paste; the container reads either form
+    if(name.startsWith("REBECCA_"))v=v.replaceAll("\\n"," ");
+    if(v)out[name]=v;
+  }
+  if(!out.BPRW_LINK&&!out.TUNNEL_LINK&&state.link)out.BPRW_LINK=state.link;
+  if(out.BPRW_LINK&&out.BPRW_LINK!=="off")for(const [name,core] of [["WITH_EZTUNNEL","eztunnel"],["WITH_CTUNNEL","ctunnel"],["WITH_DNS","dns"]])
+    if(!out[name])out[name]=state.cores.includes(core)?"yes":"no";
+  if(out.EZTUNNEL_CODE&&out.EZTUNNEL_CODE!=="off")out.WITH_EZTUNNEL="yes";
+  if(out.CTUNNEL_LINK&&out.CTUNNEL_LINK!=="off"||out.CTUNNEL_TEST_LINK)out.WITH_CTUNNEL="yes";
+  if(out.SLIPGATE==="yes"||out.SLIPGATE_DOMAIN&&out.SLIPGATE!=="no")out.WITH_SLIPGATE="yes";
+  if(out.GOOSE==="yes")out.WITH_GOOSE="yes";
+  if(out.XRAY_PANEL==="rebecca")out.WITH_REBECCA="yes";
+  return out;
+}
+function makeVars(){
+  const fmt=$("varfmt").value, all=Object.entries(varValues()), warn=[];
+  const names=new Set(all.map(([n])=>n)), run=all.filter(([n])=>!BUILD.test(n)&&!n.startsWith("FLY_")), build=all.filter(([n])=>BUILD.test(n));
+  let text="";
+  if(fmt==="railway"){
+    text=all.filter(([n])=>!n.startsWith("FLY_")).map(([n,v])=>{
+      if(!/[\\s"'#$\\\\]/.test(v))return n+"="+v;
+      const q=!v.includes("'")?"'":'"';
+      if(q==='"'&&v.includes('"'))warn.push(n+" هر دو نوع نقل‌قول را دارد؛ بعد از چسباندن، مقدارش را بررسی کنید.");
+      return n+"="+q+v+q}).join("\\n");
+    if([...names].some(n=>n.startsWith("SLIPGATE")||n.startsWith("MASTERDNS")))warn.push("SlipGate فقط روی Fly کار می‌کند.");
+    if([...names].some(n=>n.startsWith("FLY_")))warn.push("متغیرهای FLY_ در این قالب نمی‌آیند.");
+  }else if(fmt==="script"){
+    text=all.filter(([n])=>!BUILD.test(n)).map(([n,v])=>"export "+n+"="+sh(v)).join("\\n")+"\\nbash deploy/fly-deploy.sh";
+    if(build.some(([n])=>!n.startsWith("WITH_")))warn.push("اسکریپت دیپلوی نسخه‌ها را نمی‌فرستد؛ آن‌ها را با قالب fly.toml بگذارید.");
+    if(build.some(([n])=>n.startsWith("WITH_")))warn.push("اسکریپت خودش از روی متغیرها تعیین می‌کند چه چیزی بیلد شود.");
+  }else{
+    if(run.length)text="fly secrets set "+run.map(([n,v])=>n+"="+sh(v)).join(" \\\\\\n  ")+"\\n";
+    if(build.length)text+="\\n# fly.toml -> [build]\\n  [build.args]\\n"+build.map(([n,v])=>"    "+n+" = "+JSON.stringify(v)).join("\\n");
+    if(["SLIPGATE","SLIPGATE_DOMAIN","GOOSE","PANEL_PORT","REBECCA_NODE_PUBLIC"].some(n=>names.has(n)))warn.push("برای SlipGate، Goose، تغییر پورت یا نود عمومی باید پورت‌ها هم باز شوند: از قالب «اسکریپت دیپلوی» استفاده کنید.");
+    if([...names].some(n=>n.startsWith("FLY_")))warn.push("متغیرهای FLY_ در این قالب نمی‌آیند.");
+  }
+  $("varout").textContent=text;$("varout").hidden=$("copyvars").hidden=!text;
+  $("varwarn").textContent=warn.join(" ");
 }
 function setup(){
   const key=JSON.stringify([state.cores,state.families]);
@@ -2006,6 +2051,9 @@ function draw(){
   $("results").replaceChildren(...rows);
 }
 async function refresh(){try{state=await api("state");$("login").hidden=true;$("app").hidden=false;draw()}catch(e){}}
+varForm();
+$("mkvars").onclick=makeVars;
+$("copyvars").onclick=()=>navigator.clipboard.writeText($("varout").textContent);
 $("enter").onclick=async()=>{try{await api("login",{password:$("pw").value});$("pw").value="";await refresh()}catch(e){alert(e.message)}};
 $("pw").onkeydown=e=>{if(e.key==="Enter")$("enter").click()};
 $("showlink").onclick=showLinks;
@@ -2178,11 +2226,10 @@ def cmd_install(args):
     if "dns" in cores:
         say("The DNS clients are copied from the foreign server at the first DNS test.")
     if ROOT:
-        here, there = PROGRAM, "/usr/local/bin/bprw"
+        here, there = os.path.realpath(__file__), "/usr/local/bin/bprw"
         if here != there:
-            shutil.copyfile(here, there + ".new")   # a running bprw cannot be written over
-            os.chmod(there + ".new", 0o755)
-            os.replace(there + ".new", there)
+            shutil.copyfile(here, there)
+            os.chmod(there, 0o755)
     say("Installed: " + ", ".join(cores))
 
 
