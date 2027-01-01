@@ -18,6 +18,8 @@ jobs:
             eztunnel --version
             ls -l /usr/local/share/bprw/clients
             /usr/local/share/bprw/clients/vaydns-client -v 2>&1 | head -2
+            /usr/local/share/bprw/clients/naive-client --version
+            /usr/local/share/bprw/clients/noizdns-client -h 2>&1 | head -3
           '
       - name: Build with BackPack only (the EZTunnel and client stages are skipped)
         run: |
@@ -30,4 +32,13 @@ jobs:
             ! command -v eztunnel
             test ! -e /usr/local/share/bprw/clients/vaydns-client
             test ! -e /usr/local/share/bprw/clients/slipstream-client
+            test ! -e /usr/local/share/bprw/clients/noizdns-client
+            test ! -e /usr/local/share/bprw/clients/naive-client
           '
+      - name: The new clients run on Ubuntu 22.04
+        run: |
+          id=$(docker create bprw-test)
+          docker cp "$id:/usr/local/share/bprw/clients" "$RUNNER_TEMP/clients"
+          docker rm "$id" >/dev/null
+          "$RUNNER_TEMP/clients/naive-client" --version
+          "$RUNNER_TEMP/clients/noizdns-client" -h 2>&1 | head -3
