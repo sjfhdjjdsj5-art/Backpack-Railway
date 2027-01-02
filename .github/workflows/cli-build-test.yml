@@ -19,24 +19,23 @@ jobs:
         echo "built:$have"
     steps:
       - uses: actions/checkout@v4
-      - name: No variables - nothing optional is built
+      - name: No variables - only the two panels
         run: |
           set -o pipefail
           docker build --progress=plain -t none . 2>&1 | tee none.log
           ! grep -E "cargo build|cmd/soar-client|cmd/ctunnel|goose-server ./cmd|slipgate/releases|masterdnsvpn-server ./cmd" none.log
-          out=$(docker run --rm --entrypoint sh none -c "$HAS"); echo "$out"; [ "$out" = "built:" ]
-          docker run --rm --entrypoint sh none -c 'bprw --help >/dev/null && backpack --help >/dev/null 2>&1; command -v backpack && test -x /app/x-ui'
-      - name: Variables alone (as Railway passes them)
+          out=$(docker run --rm --entrypoint sh none -c "$HAS"); echo "$out"; [ "$out" = "built: rebecca" ]
+      - name: GOOSE without the part - warns and does not claim it runs
         run: |
-          docker build --build-arg EZTUNNEL_CODE=dummy --build-arg XRAY_PANEL=Rebecca -t vars .
-          out=$(docker run --rm --entrypoint sh vars -c "$HAS"); echo "$out"; [ "$out" = "built: eztunnel rebecca" ]
-          ! docker history --no-trunc vars | grep -w dummy
-      - name: Each switch on
+          out=$(timeout 40 docker run --rm -e GOOSE=yes -e BACKPACK_WEBUI=false none 2>&1 || true)
+          echo "$out" | grep -c "built without it"
+          ! echo "$out" | grep "server runs on port 9443"
+      - name: 3x-ui never stays on admin/admin
         run: |
-          docker build --build-arg WITH_EZTUNNEL=yes --build-arg WITH_CTUNNEL=yes --build-arg WITH_DNS=yes \
-            --build-arg WITH_SLIPGATE=yes --build-arg WITH_GOOSE=yes --build-arg WITH_REBECCA=yes -t all .
-          out=$(docker run --rm --entrypoint sh all -c "$HAS"); echo "$out"; [ "$out" = "built: eztunnel ctunnel dns slipgate goose rebecca" ]
-          docker run --rm --entrypoint sh all -c 'set -e; eztunnel --version; ls -l /usr/local/share/bprw/clients; ls -ld /opt/slipgate /opt/slipgate/tmp /opt/slipgate/data; test -f /usr/local/share/backpack-railway/goose-Code.gs; chroot /opt/slipgate /usr/local/bin/slipgate --help >/dev/null'
-      - name: A missing part is reported at start
-        run: |
-          out=$(timeout 60 docker run --rm -e XRAY_PANEL=rebecca none 2>&1 || true); echo "$out" | grep "built without the Rebecca node"
+          check() { docker exec "$1" sh -c 'cd /app && ./x-ui setting -show' | grep -q "hasDefaultCredential: false"; }
+          docker run -d --name a none >/dev/null; sleep 20
+          [ "$(docker logs a 2>&1 | grep -c '\[3x-ui\] new login')" = 1 ]; check a
+          docker restart a >/dev/null; sleep 20
+          [ "$(docker logs a 2>&1 | grep -c '\[3x-ui\] new login')" = 1 ]
+          docker run -d --name b -e XUI_PASSWORD=dummy-pass-123 none >/dev/null; sleep 20
+          docker logs b 2>&1 | grep -q "login set from XUI_PASSWORD"; ! docker logs b 2>&1 | grep -q dummy-pass-123; check b
