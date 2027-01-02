@@ -1,7 +1,7 @@
 name: Fly live test
 on:
   push:
-    branches: [claude/fly-live-test]
+    branches: [claude/fly-panel-test]
 jobs:
   live:
     runs-on: ubuntu-latest
