@@ -39,3 +39,16 @@ jobs:
           [ "$(docker logs xa 2>&1 | grep -c '\[3x-ui\] new login')" = 1 ]
           docker run -d --name xb -e XUI_PASSWORD=dummy-pass-123 none >/dev/null; sleep 20
           docker logs xb 2>&1 | grep -q "login set from XUI_PASSWORD"; ! docker logs xb 2>&1 | grep -q dummy-pass-123; check xb
+      - name: The panel answers on the published port and the login works
+        run: |
+          docker run -d --name xc -p 2053:2053 -e XUI_PASSWORD=dummy-pass-123 none >/dev/null; sleep 20
+          base=http://127.0.0.1:2053
+          echo "page: $(curl -s -o /dev/null -w '%{http_code}' $base/)"
+          login() {
+            jar=$(mktemp)
+            token=$(curl -s -c "$jar" -b "$jar" $base/csrf-token | python3 -c 'import json,sys; print(json.load(sys.stdin).get("obj",""))')
+            curl -s -c "$jar" -b "$jar" -H "X-CSRF-Token: $token" --data-urlencode username=admin --data-urlencode "password=$1" $base/login |
+              python3 -c 'import json,sys; print(json.load(sys.stdin).get("success"))'
+          }
+          ok=$(login dummy-pass-123); bad=$(login admin); echo "set password: $ok  admin/admin: $bad"
+          [ "$ok" = True ] && [ "$bad" != True ]
