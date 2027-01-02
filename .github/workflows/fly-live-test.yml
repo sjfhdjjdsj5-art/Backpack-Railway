@@ -15,11 +15,11 @@ jobs:
         run: |
           set -euo pipefail
           APP="bprw-live-$(openssl rand -hex 4)"; echo "APP=$APP" >>"$GITHUB_ENV"
-          fly apps create "$APP" --org personal >/dev/null
-          fly volumes create xui_data --region fra --size 1 --yes --app "$APP" >/dev/null
+          flyctl apps create "$APP" --org personal >/dev/null
+          flyctl volumes create xui_data --region fra --size 1 --yes --app "$APP" >/dev/null
           sed -i "s|^app = .*|app = \"$APP\"|" fly.toml
-          fly deploy --app "$APP" --remote-only --ha=false >deploy.log 2>&1 || { tail -30 deploy.log; exit 1; }
-          fly ips list --app "$APP" | awk '{print $1, $NF}' | grep -oE '^(v4|v6|shared_v4)' || true
+          flyctl deploy --app "$APP" --remote-only --ha=false >deploy.log 2>&1 || { tail -30 deploy.log; exit 1; }
+          flyctl ips list --app "$APP" | awk '{print $1, $NF}' | grep -oE '^(v4|v6|shared_v4)' || true
           base="https://$APP.fly.dev:2053"
           for i in $(seq 30); do code=$(curl -s -o /dev/null -w '%{http_code}' "$base/" || true); [ "$code" = 200 ] && break; sleep 5; done
           echo "panel page: $code"; [ "$code" = 200 ]
@@ -30,16 +30,16 @@ jobs:
               | python3 -c 'import json,sys; print(json.load(sys.stdin).get("success"))'
           }
           pw=""
-          for i in $(seq 10); do pw=$(fly logs --app "$APP" --no-tail | sed -n 's/.*\[3x-ui\] new login .*password: \([A-Za-z0-9_-]*\).*/\1/p' | tail -1); [ -n "$pw" ] && break; sleep 5; done
+          for i in $(seq 10); do pw=$(flyctl logs --app "$APP" --no-tail | sed -n 's/.*\[3x-ui\] new login .*password: \([A-Za-z0-9_-]*\).*/\1/p' | tail -1); [ -n "$pw" ] && break; sleep 5; done
           [ -n "$pw" ]; echo "::add-mask::$pw"
           echo "admin/admin: $(login admin)"; r=$(login "$pw"); echo "password from log: $r"; [ "$r" = True ]
           [ "$(login admin)" != True ]
           set="t$(openssl rand -hex 10)"; echo "::add-mask::$set"
-          fly secrets set --app "$APP" XUI_PASSWORD="$set" >/dev/null 2>&1
+          flyctl secrets set --app "$APP" XUI_PASSWORD="$set" >/dev/null 2>&1
           for i in $(seq 30); do r=$(login "$set" 2>/dev/null || true); [ "$r" = True ] && break; sleep 5; done
           echo "XUI_PASSWORD: $r"; [ "$r" = True ]
           echo "CDN port 8080, nothing listening yet: $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$APP.fly.dev:8080/" || true)"
       - name: Delete the temporary app
         if: always()
         run: |
-          [ -z "${APP:-}" ] || fly apps destroy "$APP" --yes
+          [ -z "${APP:-}" ] || flyctl apps destroy "$APP" --yes
