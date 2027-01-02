@@ -19,7 +19,13 @@ jobs:
           flyctl volumes create xui_data --region fra --size 1 --yes --app "$APP" >/dev/null
           sed -i "s|^app = .*|app = \"$APP\"|" fly.toml
           flyctl deploy --app "$APP" --remote-only --ha=false >deploy.log 2>&1 || { tail -30 deploy.log; exit 1; }
-          flyctl ips list --app "$APP" | awk '{print $1, $NF}' | grep -oE '^(v4|v6|shared_v4)' || true
+          types() { flyctl ips list --app "$APP" --json | python3 -c 'import json,sys; print(sorted({str({k.lower(): v for k, v in i.items()}.get("type")) for i in json.load(sys.stdin) or []}))'; }
+          echo "IPs after a plain deploy: $(types)"
+          sleep 45
+          flyctl logs --app "$APP" --no-tail | grep -o '\[fly\] .*' | head -3 || true
+          flyctl ips allocate-v6 --app "$APP" >/dev/null
+          flyctl ips allocate-v4 --shared --app "$APP" >/dev/null
+          echo "IPs now: $(types)"
           base="https://$APP.fly.dev:2053"
           for i in $(seq 30); do code=$(curl -s -o /dev/null -w '%{http_code}' "$base/" || true); [ "$code" = 200 ] && break; sleep 5; done
           echo "panel page: $code"; [ "$code" = 200 ]
